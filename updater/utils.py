@@ -1,80 +1,104 @@
-from django.utils import timezone
-from datetime import timedelta
-from updater.models import UpdateTracker, LeagueUpdateTracker
-from score_predict.models import Fixture, GameInstance, GameTemplate
-from season.models import League
-from django.core.management import call_command
-from django.utils.timezone import now
-from datetime import timedelta
-from django.db.models import Q
-from django.core.management.base import CommandError
+import logging
+import os
 import traceback
+
+from django.core.management import call_command
+from django.utils import timezone
+
+from score_predict.models import Fixture
+from season.models import League
+from updater.models import LeagueUpdateTracker, pending_result_fixtures
+
+logger = logging.getLogger(__name__)
+
+UPDATE_INTERVAL_MINUTES = 60
+UPDATE_INTERVAL_DAYS = 5
+RESULTS_DELAY_HOURS = 2
+TABLES_INTERVAL_MINUTES = 120
+
+
+def _api_call(kind, league, command):
+    """Run one API-backed command and log it, so the logs show every call."""
+    print(
+        f"[API] {timezone.localtime():%Y-%m-%d %H:%M:%S} pid={os.getpid()} "
+        f"{kind} {league.code}"
+    )
+    call_command(command, league_code=league.code, verbosity=0)
 
 
 def maybe_update():
-    UPDATE_INTERVAL_MINUTES = 60
-    UPDATE_INTERVAL_DAYS = 7
-    RESULTS_DELAY_HOURS = 2
-
     results_updated = False
     tables_updated = False
 
     for league in League.objects.all():
-        tracker, _ = LeagueUpdateTracker.objects.get_or_create(league=league)
-        fixtures = Fixture.objects.filter(league_id=league.tournament_id)
+        try:
+            tracker, _ = LeagueUpdateTracker.objects.get_or_create(league=league)
+            fixtures = Fixture.objects.filter(league_id=league.tournament_id)
 
-        # --- Results ---
-        if tracker.should_update_results(fixtures, UPDATE_INTERVAL_MINUTES):
-            pending_fixtures = fixtures.filter(
-                date__lte=timezone.now() - timedelta(hours=RESULTS_DELAY_HOURS)
-            ).exclude(
-                status_code__in=[100, 90, 60, 110, 70]
-            )
-            pending_fixtures = pending_fixtures.exclude(date__gt=now())
+            # --- Results ---
+            if tracker.should_update_results(fixtures, UPDATE_INTERVAL_MINUTES):
+                pending_fixtures = pending_result_fixtures(
+                    fixtures, delay_hours=RESULTS_DELAY_HOURS
+                )
+                if pending_fixtures.exists():
+                    # Save the timestamp first: a failing call is retried next
+                    # interval, not every 5-minute tick
+                    tracker.last_results_check = timezone.now()
+                    tracker.save(update_fields=["last_results_check"])
+                    _api_call(
+                        f"results ({pending_fixtures.count()} pending)",
+                        league, "update_results",
+                    )
+                    results_updated = True
 
-            if pending_fixtures.exists():
-                print(f"Updating results for {league.name} ({league.code}) - {pending_fixtures.count()} pending fixtures")
-                call_command("update_results", league_code=league.code, verbosity=0)
-                tracker.last_results_check = timezone.now()
-                tracker.save()
-                results_updated = True
+            # --- Fixtures ---
+            if tracker.should_update_fixtures(fixtures, UPDATE_INTERVAL_DAYS):
+                tracker.last_fixtures_check = timezone.now()
+                tracker.save(update_fields=["last_fixtures_check"])
+                _api_call("fixtures", league, "update_fixtures")
 
-        # --- Fixtures ---
-        if tracker.should_update_fixtures(fixtures, UPDATE_INTERVAL_DAYS):
-            call_command("update_fixtures", league_code=league.code, verbosity=0)
-            tracker.last_fixtures_check = timezone.now()
-            tracker.save()
+            # --- Tables ---
+            if tracker.should_update_tables(fixtures, interval_minutes=TABLES_INTERVAL_MINUTES):
+                tracker.last_tables_check = timezone.now()
+                tracker.save(update_fields=["last_tables_check"])
+                _api_call("tables", league, "fetch_standings")
+                tables_updated = True
 
-        # --- Tables ---
-        if tracker.should_update_tables(fixtures, interval_minutes=120):
-            call_command("fetch_standings", league_code=league.code, verbosity=0)
-            tracker.last_tables_check = timezone.now()
-            tracker.save()
-            tables_updated = True
+        except Exception:
+            # One league failing must not stop the others
+            print(f"[API] Update failed for {league.code}:")
+            traceback.print_exc()
 
-    # --- Run these once, after all leagues are processed ---
+    # --- Run these once, after all leagues are processed (no API calls) ---
     if results_updated:
-        call_command("update_scores", verbosity=0)
-        call_command("update_lms_results", verbosity=0)
+        for command in ("update_scores", "update_lms_results"):
+            try:
+                call_command(command, verbosity=0)
+            except Exception:
+                print(f"[UPDATER] {command} failed:")
+                traceback.print_exc()
 
     # Season scores only update when standings have changed
-    # Track standings updates separately from results
     if tables_updated:
-        call_command("update_season_scores", verbosity=0)
+        try:
+            call_command("update_season_scores", verbosity=0)
+        except Exception:
+            print("[UPDATER] update_season_scores failed:")
+            traceback.print_exc()
 
-    # --- Golf rankings: once a month ---
-    from golf.utils import maybe_update_rankings, maybe_update_leaderboard
-    maybe_update_rankings()
-
-    # --- Golf leaderboard: once daily for in-progress tournaments ---
-    maybe_update_leaderboard()
+    # --- Golf ---
+    try:
+        from golf.utils import maybe_update_rankings, maybe_update_leaderboard
+        maybe_update_rankings()          # once a month
+        maybe_update_leaderboard()       # once daily for in-progress tournaments
+    except Exception:
+        print("[UPDATER] golf update failed:")
+        traceback.print_exc()
 
     # --- Season monthly prize: check if a calendar month just ended ---
     try:
         from season.utils.season_helpers import should_mark_month_end
-        from django.utils.timezone import now as tz_now
-        if should_mark_month_end(tz_now()):
+        if should_mark_month_end(timezone.now()):
             call_command("finalise_monthly_winners", verbosity=0)
     except Exception as e:
-        import logging
-        logging.getLogger(__name__).error(f"[season] monthly prize check failed: {e}")
+        logger.error(f"[season] monthly prize check failed: {e}")

@@ -2,6 +2,23 @@
 from django.db import models
 from django.utils import timezone
 
+# 100=finished, 90=abandoned, 60=postponed, 110=cancelled, 70=suspended
+EXCLUDED_STATUS_CODES = [100, 90, 60, 110, 70]
+
+# A fixture that kicked off more than this long ago and still has no final
+# status is treated as stale (e.g. rescheduled, old date still stored).
+# It stops triggering hourly results calls; the 5-day fixture refresh fixes it.
+RESULTS_STALE_AFTER_DAYS = 3
+
+
+def pending_result_fixtures(fixtures, delay_hours=0):
+    """Fixtures that kicked off (at least delay_hours ago), recently, with no final status."""
+    now_ts = timezone.now()
+    return fixtures.filter(
+        date__lte=now_ts - timezone.timedelta(hours=delay_hours),
+        date__gte=now_ts - timezone.timedelta(days=RESULTS_STALE_AFTER_DAYS),
+    ).exclude(status_code__in=EXCLUDED_STATUS_CODES)
+
 
 class UpdateTracker(models.Model):
     last_fixtures_check = models.DateTimeField(null=True, blank=True)
@@ -44,19 +61,11 @@ class LeagueUpdateTracker(models.Model):
     def should_update_results(self, fixtures, interval_minutes=60):
         """
         Only call results API if:
-        - There are fixtures that have kicked off but aren't finished yet
+        - There are recent fixtures that have kicked off with no final status
+          (same rule as the pending list in maybe_update)
         - AND enough time has passed since last check
-        Never calls API if no fixtures have started.
         """
-        # Never update if no fixtures have kicked off
-        started_unfinished = fixtures.filter(
-            date__lte=timezone.now(),
-            status_code__lt=100,
-        ).exclude(
-            status_code__in=[90, 60]  # exclude abandoned/postponed
-        ).exists()
-
-        if not started_unfinished:
+        if not pending_result_fixtures(fixtures).exists():
             return False
 
         if not self.last_results_check:
@@ -67,12 +76,12 @@ class LeagueUpdateTracker(models.Model):
             >= timezone.timedelta(minutes=interval_minutes)
         )
 
-    def should_update_fixtures(self, fixtures, interval_days=7):
+    def should_update_fixtures(self, fixtures, interval_days=5):
         """
-        Only refresh fixture list if:
-        - Never checked before, OR
-        - Interval has passed AND there are upcoming fixtures within 2 weeks
-          (no point refreshing if season is over or on a long break)
+        Refresh the fixture list every `interval_days`, whatever the fixture count.
+        Exception: skip it if there are no fixtures in the next 14 days (off season).
+        A refresh triggered by LMS round creation also updates last_fixtures_check,
+        so it restarts this 5-day timer.
         """
         if not self.last_fixtures_check:
             return True
@@ -84,24 +93,20 @@ class LeagueUpdateTracker(models.Model):
         if not interval_passed:
             return False
 
-        # Only refresh if there are upcoming fixtures in the next 14 days
-        # or no future fixtures at all (need to fetch next batch)
-        future_fixtures = fixtures.filter(
+        # Off season: no point refreshing if nothing is scheduled in the next 14 days
+        has_upcoming = fixtures.filter(
             date__gt=timezone.now(),
             date__lt=timezone.now() + timezone.timedelta(days=14),
-        )
-        # If we have plenty of upcoming fixtures, no urgent need to refresh
-        if future_fixtures.count() >= 5:
-            return False
-
-        return True
+        ).exists()
+        return has_upcoming
 
     def should_update_tables(self, fixtures, interval_minutes=120):
         """
         Only fetch standings if:
-        - At least one fixture has finished (status_code=100)
+        - At least one fixture has finished
+        - Results have been fetched since the last standings fetch
+          (catches every game, whatever time it kicked off)
         - AND enough time has passed since last check
-        Never calls API if no finished fixtures exist.
         """
         if not fixtures.filter(status_code=100).exists():
             return False
@@ -109,14 +114,7 @@ class LeagueUpdateTracker(models.Model):
         if not self.last_tables_check:
             return True
 
-        # Only update if a fixture finished AFTER the last standings check
-        # Use fixture date as proxy since we may not have updated_at
-        new_results = fixtures.filter(
-            status_code=100,
-            date__gte=self.last_tables_check,
-        ).exists()
-
-        if not new_results:
+        if not self.last_results_check or self.last_results_check <= self.last_tables_check:
             return False
 
         return (
