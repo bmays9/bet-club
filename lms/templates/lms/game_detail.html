@@ -68,6 +68,15 @@
                     <strong class="text-muted">Not yet started</strong>
                     {% endif %}
                 </div>
+                <div class="col-auto">
+                    <span class="text-muted">Fixtures:</span>
+                    {% with last_fixture=round.fixtures.all|dictsort:"date"|last %}
+                    <strong>{{ round.start_date|date:"D j M, H:i" }}</strong>
+                    {% if last_fixture %}
+                    &ndash; <strong>{{ last_fixture.date|date:"D j M" }}</strong>
+                    {% endif %}
+                    {% endwith %}
+                </div>
                 {% endif %}
             </div>
         </div>

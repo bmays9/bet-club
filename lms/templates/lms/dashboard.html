@@ -53,6 +53,7 @@
                         {% else %}
                         Your pick KO
                         {% endif %}
+                        <br><span class="text-muted">1st KO: {{ item.next_round.start_date|date:"D j M, H:i" }}</span>
                         {% endif %}
                     </td>
                     <td>
