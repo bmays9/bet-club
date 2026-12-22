@@ -25,6 +25,42 @@ LEAGUE_ORDER = {
     "EL2": "League Two",
 }
 
+# League short name -> position, e.g. {"EPL": 0, "ECH": 1, ...}
+LEAGUE_RANK = {code: rank for rank, code in enumerate(LEAGUE_ORDER)}
+
+
+def league_rank(fixture):
+    """Position of a fixture's league. Unknown leagues go last."""
+    return LEAGUE_RANK.get(fixture.league_short_name, len(LEAGUE_RANK))
+
+
+def prediction_sort_key(prediction):
+    """League order, then home win / draw / away win, then home team A-Z."""
+    home = prediction.predicted_home_score
+    away = prediction.predicted_away_score
+    if home > away:
+        outcome = 0
+    elif home == away:
+        outcome = 1
+    else:
+        outcome = 2
+    fixture = prediction.fixture
+    return (
+        league_rank(fixture),
+        fixture.league_short_name,
+        outcome,
+        str(fixture.home_team).casefold(),
+    )
+
+
+def fixture_sort_key(fixture):
+    """League order, then home team A-Z."""
+    return (
+        league_rank(fixture),
+        fixture.league_short_name,
+        str(fixture.home_team).casefold(),
+    )
+
 
 class FixtureList(ListView):
     template_name = "score_predict/fixtures.html"
@@ -209,34 +245,52 @@ class GameDetailView(DetailView):
             .order_by("-total_score", "-alt_score")
         )
 
+        # Fetch every prediction for the game once, then split by player
+        predictions_by_player = defaultdict(dict)  # {player_id: {fixture_id: prediction}}
+        for prediction in (
+            Prediction.objects
+            .filter(game_instance=game)
+            .select_related("fixture")
+        ):
+            predictions_by_player[prediction.player_id][prediction.fixture_id] = prediction
+
         prediction_data = []
         for entry in entries:
-            predictions = (
-                Prediction.objects
-                .filter(game_instance=game, player=entry.player)
-                .select_related("fixture")
-                .order_by("fixture__date")
-            )
             prediction_data.append({
                 "player": entry.player,
                 "total_score": entry.total_score,
                 "alt_score": entry.alt_score,
-                "predictions": predictions,
+                "predictions": sorted(
+                    predictions_by_player[entry.player_id].values(),
+                    key=prediction_sort_key,
+                ),
             })
 
-        # Fixture score summary for header
-        fixtures = (
+        fixtures = sorted(
             Fixture.objects
             .filter(gametemplate=game.template)
-            .exclude(status_code__in=[60, 90])
-            .order_by("date")
+            .exclude(status_code__in=[60, 90]),
+            key=fixture_sort_key,
         )
-        finished_count = fixtures.filter(status_code=100).count()
+
+        # Comparison grid: one block per league, one row per fixture and one
+        # cell per player, in the same order as the leaderboard
+        leagues = OrderedDict()
+        for fixture in fixtures:
+            code = fixture.league_short_name
+            leagues.setdefault(LEAGUE_ORDER.get(code, code), []).append({
+                "fixture": fixture,
+                "predictions": [
+                    predictions_by_player[item["player"].id].get(fixture.id)
+                    for item in prediction_data
+                ],
+            })
 
         context["entries"] = prediction_data
         context["fixtures"] = fixtures
-        context["finished_count"] = finished_count
-        context["total_fixtures"] = fixtures.count()
+        context["fixture_grid"] = leagues
+        context["finished_count"] = sum(1 for f in fixtures if f.status_code == 100)
+        context["total_fixtures"] = len(fixtures)
         context["is_complete"] = game.winners.exists()
         return context
 

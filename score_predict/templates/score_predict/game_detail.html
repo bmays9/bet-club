@@ -114,6 +114,58 @@
     <p class="text-muted">No entries yet.</p>
     {% endfor %}
 
+    <!-- Fixture comparison -->
+    {% if fixture_grid %}
+    <h5 class="mt-4 mb-2">All fixtures</h5>
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2 small">
+        <span class="text-muted">Key:</span>
+        <span class="sp-key-real">Real score</span>
+        <span class="sp-pred">Prediction</span>
+        <span class="sp-pred exact">10 pts</span>
+        <span class="sp-pred result">5 pts</span>
+        <span class="sp-pred miss">0 pts</span>
+    </div>
+
+    <div class="table-responsive border rounded shadow-sm" tabindex="0" role="region"
+         aria-label="Real and predicted scores for every fixture">
+        <table class="sp-grid">
+            {% for league, rows in fixture_grid.items %}
+            <tbody>
+                <tr class="league-row">
+                    <th class="col-fixture" scope="col">{{ league }}</th>
+                    <th class="col-score" scope="col">Real</th>
+                    {% for entry in entries %}
+                    <th class="col-pred" scope="col">{{ entry.player.username }}</th>
+                    {% endfor %}
+                </tr>
+                {% for row in rows %}
+                <tr>
+                    <th class="col-fixture" scope="row">
+                        {{ row.fixture.home_team }}<br>
+                        <span class="text-muted">v</span> {{ row.fixture.away_team }}
+                    </th>
+                    {% if row.fixture.home_score is not None %}
+                    <td class="col-score">{{ row.fixture.home_score }}-{{ row.fixture.away_score }}</td>
+                    {% else %}
+                    <td class="col-score not-played">-</td>
+                    {% endif %}
+                    {% for prediction in row.predictions %}
+                    <td class="col-pred">
+                        {% if prediction %}
+                        <span class="sp-pred{% if prediction.score == 10 %} exact{% elif prediction.score == 5 %} result{% elif row.fixture.status_code == 100 %} miss{% endif %}">{{ prediction.predicted_home_score }}-{{ prediction.predicted_away_score }}</span>
+                        {% else %}
+                        <span class="text-muted">-</span>
+                        {% endif %}
+                    </td>
+                    {% endfor %}
+                </tr>
+                {% endfor %}
+            </tbody>
+            {% endfor %}
+        </table>
+    </div>
+    {% endif %}
+
 </div>
 
 {% endblock %}

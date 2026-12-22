@@ -453,6 +453,134 @@ main {
     }
 }
 
+/* --- Fixture comparison grid (game detail page) --- */
+.sp-grid {
+    --fixture-w: 180px;
+    --score-w: 64px;
+    border-collapse: separate; /* needed for borders on sticky cells */
+    border-spacing: 0;
+    width: max-content;
+    min-width: 100%;
+    font-size: .85rem;
+}
+
+    .sp-grid th,
+    .sp-grid td {
+        padding: .35rem .5rem;
+        vertical-align: middle;
+        border-bottom: 1px solid #dee2e6;
+        background: #fff;
+    }
+
+    /* Fixed columns */
+    .sp-grid .col-fixture {
+        position: sticky;
+        left: 0;
+        z-index: 2;
+        width: var(--fixture-w);
+        min-width: var(--fixture-w);
+        max-width: var(--fixture-w);
+        line-height: 1.25;
+        text-align: left;
+        font-weight: 400;
+        overflow-wrap: anywhere;
+    }
+
+    .sp-grid .col-score {
+        position: sticky;
+        left: var(--fixture-w);
+        z-index: 2;
+        width: var(--score-w);
+        min-width: var(--score-w);
+        max-width: var(--score-w);
+        text-align: center;
+        white-space: nowrap;
+        box-shadow: 4px 0 6px -2px rgba(0, 0, 0, .3);
+    }
+
+    /* Real score: solid dark block */
+    .sp-grid td.col-score {
+        background: #2c3e50;
+        color: #fff;
+        font-size: 1rem;
+        font-weight: 700;
+        border-bottom-color: #46586a;
+    }
+
+        .sp-grid td.col-score.not-played {
+            color: #a9b4bf;
+            font-weight: 400;
+        }
+
+    /* League heading rows, repeating the player names */
+    .sp-grid .league-row th {
+        background: #dfe5ea;
+        color: #2c3e50;
+        font-weight: 700;
+        border-bottom: 2px solid #2c3e50;
+    }
+
+        .sp-grid .league-row th.col-score {
+            background: #1a252f;
+            color: #fff;
+        }
+
+    /* Predicted scores: light outlined pills */
+    .sp-grid .col-pred {
+        min-width: 84px;
+        text-align: center;
+        white-space: nowrap;
+    }
+
+.sp-pred {
+    display: inline-block;
+    min-width: 44px;
+    padding: .1rem .45rem;
+    border: 1px solid #ced4da;
+    border-radius: 1rem;
+    background: #fff;
+    color: #495057;
+}
+
+    .sp-pred.exact {
+        background: #198754;
+        border-color: #198754;
+        color: #fff;
+        font-weight: 700;
+    }
+
+    .sp-pred.result {
+        background: #ffe08a;
+        border-color: #e0b52e;
+        color: #4d3b00;
+    }
+
+    .sp-pred.miss {
+        background: #f1f3f5;
+        border-color: #f1f3f5;
+        color: #6c757d;
+    }
+
+.sp-key-real {
+    display: inline-block;
+    padding: .1rem .45rem;
+    background: #2c3e50;
+    color: #fff;
+    font-weight: 700;
+}
+
+@media (max-width: 575.98px) {
+    .sp-grid {
+        --fixture-w: 124px;
+        --score-w: 52px;
+        font-size: .78rem;
+    }
+
+        .sp-grid .col-pred {
+            min-width: 72px;
+        }
+}
+
 
 /* ============================================================
    LMS
