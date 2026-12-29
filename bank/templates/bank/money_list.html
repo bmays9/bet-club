@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
+{% load bank_money %}
 {% block content %}
 
 <div class="container mt-4">
@@ -288,8 +289,12 @@
     <div class="list-group small-font mb-4">
         {% for msg in bank_messages %}
         <div class="list-group-item">
+            {% if msg.summary %}
+            {% include "bank/_payout_message.html" with summary=msg.summary %}
+            {% else %}
             <div class="text-muted small">{{ msg.created_at|date:"M d, Y H:i" }}</div>
             <div>{{ msg.message|linebreaksbr }}</div>
+            {% endif %}
         </div>
         {% endfor %}
     </div>

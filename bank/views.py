@@ -9,7 +9,7 @@ from .models import (
     BankBalance, BankTransaction, BankTransactionBatch,
     BankMessage, RealMoneyPayment,
 )
-from .services import apply_batch
+from .services import CASH_SETTLEMENT_PREFIX, apply_batch, summarise_batch
 from player_messages.utils import create_message
 
 
@@ -135,8 +135,12 @@ def money_list(request):
         bank_messages = (
             BankMessage.objects
             .filter(group=selected_group)
+            .select_related("batch")
+            .prefetch_related("batch__transactions__user")
             .order_by("-created_at")[:10]
         )
+        for msg in bank_messages:
+            msg.summary = summarise_batch(msg.batch, user) if msg.batch else None
 
         # My P&L breakdown (private)
         my_pnl = get_game_pnl(user, selected_group)
@@ -275,7 +279,7 @@ def confirm_payment(request, payment_id):
                 #   - Payer (B) balance increases by amount (debt cleared)
                 # So receiver is the "entrant" (pays in) and payer is the "winner" (receives)
                 description = (
-                    f"Cash settlement: {payment.payer.username} paid "
+                    f"{CASH_SETTLEMENT_PREFIX} {payment.payer.username} paid "
                     f"{payment.receiver.username} GBP{payment.amount:.2f}"
                     + (f" ({payment.note})" if payment.note else "")
                 )
