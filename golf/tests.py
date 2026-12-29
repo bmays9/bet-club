@@ -192,17 +192,24 @@ class GolfGameTests(TestCase):
         # ann: -10 entry, -15 fines, +15 winner pot
         self.assertEqual(self.balances(), {"ann": -10, "bob": 20, "cat": -10})
 
-    def test_everyone_eliminated_pays_fines_only_and_pot_rolls_over(self):
+    def test_everyone_eliminated_winner_pot_still_goes_to_the_picker(self):
         # ann holds the tournament winner, but nobody has three golfers left
         out = {str(i): "cut" for i in (3, 4, 5, 8, 9, 10, 13, 14, 15)}
         self.finish(out=out)
         self.assertEqual(self.game.status, GolfGame.Status.FINISHED)
-        self.assertEqual(self.balances(), {"ann": -15, "bob": -15, "cat": -15})
-        self.assertEqual(RolloverPot.objects.get(group=self.group).balance, 45)
+        # No entry fees. ann: -15 fines, +45 winner pot
+        self.assertEqual(self.balances(), {"ann": 30, "bob": -15, "cat": -15})
+        self.assertEqual(RolloverPot.objects.get(group=self.group).balance, 0)
         self.client.force_login(self.players[0])
         page = self.client.get(reverse("golf_history"))
-        self.assertEqual(page.context["total_pnl"], -15)
-        self.assertIsNone(page.context["history"][0]["secondary_winner"])
+        self.assertEqual(page.context["total_pnl"], 30)
+        self.assertEqual(page.context["history"][0]["secondary_winner"], self.players[0])
+
+    def test_everyone_eliminated_and_winner_not_picked_rolls_over(self):
+        out = {str(i): "cut" for i in (3, 4, 5, 8, 9, 10, 13, 14, 15)}
+        self.finish(dict(self.totals, **{"20": -30}), out=out)
+        self.assertEqual(self.balances(), {"ann": -15, "bob": -15, "cat": -15})
+        self.assertEqual(RolloverPot.objects.get(group=self.group).balance, 45)
 
     def test_withdrawing_is_fined_only_after_playing_a_shot(self):
         data = leaderboard(4, "Official", self.totals, {"4": "wd", "5": "wd", "9": "dq"})

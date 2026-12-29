@@ -646,16 +646,14 @@ def golf_history(request):
             e for e in entries if e.final_rank == 1 and e.final_score is not None
         ]
 
-        # Tournament winner pot - whoever picked the winner, unless every player
-        # was eliminated, when it rolls over
+        # Tournament winner pot - whoever picked the winner, even if eliminated
         secondary_winner_pick = (
             DraftPick.objects.filter(game=game, is_tournament_winner=True)
             .select_related("game_entry__user")
             .first()
         )
         secondary_winner = (
-            secondary_winner_pick.game_entry.user
-            if secondary_winner_pick and main_winners else None
+            secondary_winner_pick.game_entry.user if secondary_winner_pick else None
         )
 
         # User P&L for this game

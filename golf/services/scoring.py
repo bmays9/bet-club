@@ -229,8 +229,8 @@ def settle_game(game):
     2. Fines -> charged once per golfer who missed the cut, even if every
        player is eliminated.
     3. Tournament winner pot (secondary_pot in the code) -> whoever picked the
-       tournament winner. It rolls over if nobody did, or if every player is
-       eliminated.
+       tournament winner, even if they are eliminated from the main pot.
+       It rolls over only if nobody picked the winner.
     4. GolfGameResult rows (used for the next draft order), then FINISHED.
     """
     # Lock the row: the live site can run more than one updater at once
@@ -295,9 +295,7 @@ def settle_game(game):
         DraftPick.objects.filter(game=game, is_tournament_winner=True)
         .select_related("game_entry__user", "golfer")
     )
-    secondary_winners = (
-        list({p.game_entry.user for p in winning_picks}) if qualified else []
-    )
+    secondary_winners = list({p.game_entry.user for p in winning_picks})
 
     if secondary_winners and secondary_pot > 0:
         names = ", ".join(p.golfer.full_name for p in winning_picks)
