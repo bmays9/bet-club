@@ -39,6 +39,11 @@ class BankTransaction(models.Model):
     batch = models.ForeignKey(
         BankTransactionBatch, on_delete=models.CASCADE, related_name="transactions"
     )
+    # The user's balance straight after this transaction. Null on transactions
+    # made before this field existed.
+    balance_after = models.DecimalField(
+        max_digits=10, decimal_places=2, null=True, blank=True
+    )
     created_at = models.DateTimeField(default=timezone.now)
 
     def __str__(self):
@@ -55,6 +60,12 @@ class BankMessage(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     message = models.TextField()
     link = models.TextField(blank=True, default='')
+    # The transactions this message describes. Null on older messages, which
+    # are shown as plain text.
+    batch = models.ForeignKey(
+        BankTransactionBatch, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='messages'
+    )
 
     class Meta:
         ordering = ['-created_at']

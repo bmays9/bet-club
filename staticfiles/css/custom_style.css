@@ -1442,3 +1442,71 @@ tbody .dist-col-highlight {
         padding: 8px 10px;
     }
 }
+
+
+/* ============================================================
+   BANK -- payout messages on the money list
+   ============================================================ */
+
+.payout-balances summary {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.25rem 0;
+    cursor: pointer;
+    list-style: none;
+}
+
+.payout-balances summary::-webkit-details-marker {
+    display: none;
+}
+
+.payout-balances .payout-toggle::after {
+    content: "All balances \25BE";
+}
+
+.payout-balances[open] .payout-toggle::after {
+    content: "Hide balances \25B4";
+}
+
+.payout-columns {
+    display: grid;
+    grid-template-columns: 1fr;
+}
+
+.payout-columns .table {
+    table-layout: fixed;
+    margin-bottom: 0;
+    font-size: inherit;
+}
+
+.payout-columns th:first-child,
+.payout-columns td:first-child {
+    width: 34%;
+    overflow-wrap: anywhere;
+}
+
+/* Pale tints: the theme's own table-info/table-warning are too strong for
+   red and green amounts to be readable on top */
+.payout-columns .payout-won > td {
+    background-color: #fff6dc;
+}
+
+.payout-columns .payout-you > td {
+    background-color: #e3f1fb;
+}
+
+@media (max-width: 767.98px) {
+    /* One continuous list on phones: hide the second column's heading */
+    .payout-columns .table + .table thead {
+        display: none;
+    }
+}
+
+@media (min-width: 768px) {
+    .payout-columns.payout-split {
+        grid-template-columns: 1fr 1fr;
+        column-gap: 1.5rem;
+        align-items: start;
+    }
+}

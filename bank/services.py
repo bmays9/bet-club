@@ -3,6 +3,9 @@ import random
 from django.db import transaction
 from .models import BankBalance, BankTransaction, BankTransactionBatch, BankMessage
 
+# Start of the batch description for real-money payments between two players
+CASH_SETTLEMENT_PREFIX = "Cash settlement:"
+
 
 def apply_batch(group, entrants=None, winners=None, entry_fee=Decimal("0"), prize_pool=Decimal("0"), description="Game"):
     """
@@ -28,7 +31,8 @@ def apply_batch(group, entrants=None, winners=None, entry_fee=Decimal("0"), priz
                 user=user,
                 transaction_type=BankTransaction.DEBIT,
                 amount=entry_fee,
-                batch=batch
+                batch=batch,
+                balance_after=balance_obj.balance,
             )
 
         # 2. Distribute winnings
@@ -57,7 +61,8 @@ def apply_batch(group, entrants=None, winners=None, entry_fee=Decimal("0"), priz
                     user=user,
                     transaction_type=BankTransaction.CREDIT,
                     amount=payout,
-                    batch=batch
+                    batch=batch,
+                    balance_after=balance_obj.balance,
                 )
 
                 payouts[user] = payout  # ✅ use User as dict key
@@ -77,7 +82,62 @@ def apply_batch(group, entrants=None, winners=None, entry_fee=Decimal("0"), priz
         BankMessage.objects.create(
             group=group,
             message=message_text,
+            batch=batch,
             # link=f"/bank/batch/{batch.id}/"  # optional: link to batch detail page
         )
 
         return batch
+
+
+def summarise_batch(batch, viewer=None):
+    """
+    Work out what a payout message shows: who won, who paid, and each player's
+    balance before and after. Returns None if any transaction has no saved
+    balance, so the caller can fall back to the plain text message.
+    """
+    transactions = sorted(batch.transactions.all(), key=lambda t: t.id)
+    if not transactions or any(t.balance_after is None for t in transactions):
+        return None
+
+    players = {}
+    wins = []
+    payer_ids = set()
+    fee = Decimal("0")
+
+    for t in transactions:
+        row = players.setdefault(t.user_id, {
+            "user": t.user,
+            "change": Decimal("0"),
+            "won": False,
+            "is_viewer": viewer is not None and t.user_id == viewer.id,
+        })
+        if t.transaction_type == BankTransaction.CREDIT:
+            row["change"] += t.amount
+            row["won"] = True
+            wins.append({"user": t.user, "amount": t.amount})
+        else:
+            row["change"] -= t.amount
+            payer_ids.add(t.user_id)
+            fee = t.amount
+        row["after"] = t.balance_after
+
+    for row in players.values():
+        row["before"] = row["after"] - row["change"]
+
+    rows = sorted(
+        players.values(),
+        key=lambda r: (-r["after"], r["user"].username.lower()),
+    )
+    half = (len(rows) + 1) // 2 if len(rows) > 8 else len(rows)
+
+    return {
+        "wins": wins,
+        "payer_count": len(payer_ids),
+        "fee": fee,
+        # Winners also paid in, so the fee was an entry fee (not a charge)
+        "is_entry": bool(wins) and all(w["user"].id in payer_ids for w in wins),
+        "is_cash": batch.description.startswith(CASH_SETTLEMENT_PREFIX),
+        "viewer": next((r for r in rows if r["is_viewer"]), None),
+        # Long lists are split so wide screens can show them side by side
+        "columns": [c for c in (rows[:half], rows[half:]) if c],
+    }

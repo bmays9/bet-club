@@ -1,0 +1,64 @@
+{% load bank_money %}
+<div class="d-flex justify-content-between">
+    <strong>{{ msg.batch.description }}</strong>
+    <span class="text-muted text-nowrap ms-2">{{ msg.created_at|date:"M d, H:i" }}</span>
+</div>
+{% if not summary.is_cash %}
+{% if summary.wins %}
+<div>
+    🏆
+    {% for win in summary.wins %}
+    <strong>{{ win.user.username }}</strong> won
+    <strong class="text-success">{{ win.amount|gbp }}</strong>{% if not forloop.last %}, {% endif %}
+    {% endfor %}
+</div>
+{% endif %}
+{% if summary.payer_count %}
+<div class="text-muted">
+    {% if summary.is_entry %}
+    {{ summary.payer_count }} player{{ summary.payer_count|pluralize }} &middot; {{ summary.fee|gbp }} entry
+    {% else %}
+    {{ summary.payer_count }} player{{ summary.payer_count|pluralize }} paid {{ summary.fee|gbp }}{% if summary.payer_count > 1 %} each{% endif %}
+    {% endif %}
+</div>
+{% endif %}
+{% endif %}
+<details class="payout-balances">
+    <summary>
+        <span>
+            {% if summary.viewer %}
+            You: {{ summary.viewer.before|gbp }} &rarr;
+            <strong class="{{ summary.viewer.after|money_class }}">{{ summary.viewer.after|gbp }}</strong>
+            {% endif %}
+        </span>
+        <span class="payout-toggle text-primary"></span>
+    </summary>
+    <div class="payout-columns {% if summary.columns|length > 1 %}payout-split{% endif %}">
+        {% for column in summary.columns %}
+        <table class="table table-sm">
+            <thead class="table-light">
+                <tr>
+                    <th>Player</th>
+                    <th class="text-end">Before</th>
+                    <th class="text-end">Change</th>
+                    <th class="text-end">After</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in column %}
+                <tr class="{% if row.is_viewer %}payout-you{% elif row.won and not summary.is_cash %}payout-won{% endif %}">
+                    <td>
+                        {% if row.won and not summary.is_cash %}🏆{% endif %}
+                        {{ row.user.username }}
+                        {% if row.is_viewer %}<span class="badge bg-primary">You</span>{% endif %}
+                    </td>
+                    <td class="text-end text-muted">{{ row.before|gbp }}</td>
+                    <td class="text-end {{ row.change|money_class }}">{{ row.change|signed_gbp }}</td>
+                    <td class="text-end fw-bold {{ row.after|money_class }}">{{ row.after|gbp }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% endfor %}
+    </div>
+</details>
