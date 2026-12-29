@@ -269,7 +269,7 @@ def golf_game_detail(request, game_id):
     # Rollover pot for this group
     rollover = RolloverPot.objects.filter(group=game.group).first()
 
-    # Secondary pot = fines collected so far + rollover
+    # Tournament winner pot = fines collected so far + rollover
     total_fines = sum(e.total_fines for e in entries)
     secondary_pot = total_fines + (rollover.balance if rollover else 0)
 
@@ -646,14 +646,16 @@ def golf_history(request):
             e for e in entries if e.final_rank == 1 and e.final_score is not None
         ]
 
-        # Secondary pot winner - whoever picked the tournament winner
+        # Tournament winner pot - whoever picked the winner, unless every player
+        # was eliminated, when it rolls over
         secondary_winner_pick = (
             DraftPick.objects.filter(game=game, is_tournament_winner=True)
             .select_related("game_entry__user")
             .first()
         )
         secondary_winner = (
-            secondary_winner_pick.game_entry.user if secondary_winner_pick else None
+            secondary_winner_pick.game_entry.user
+            if secondary_winner_pick and main_winners else None
         )
 
         # User P&L for this game

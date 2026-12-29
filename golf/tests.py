@@ -178,7 +178,7 @@ class GolfGameTests(TestCase):
         self.assertEqual(fines, {"ann": 10, "bob": 5, "cat": 0})
 
         self.finish(out=out)
-        # ann: -10 entry, +30 main pot, -10 fines, +15 secondary pot
+        # ann: -10 entry, +30 main pot, -10 fines, +15 winner pot
         self.assertEqual(self.balances(), {"ann": 25, "bob": -15, "cat": -10})
         self.assertEqual(sum(self.balances().values()), 0)
 
@@ -189,17 +189,46 @@ class GolfGameTests(TestCase):
                  for e in self.game.game_entries.all()}
         self.assertEqual(ranks["bob"][0], 1)
         self.assertEqual(ranks["ann"], (3, None))
-        # ann: -10 entry, -15 fines, +15 secondary pot
+        # ann: -10 entry, -15 fines, +15 winner pot
         self.assertEqual(self.balances(), {"ann": -10, "bob": 20, "cat": -10})
 
-    def test_everyone_eliminated_charges_no_entry_fee(self):
+    def test_everyone_eliminated_pays_fines_only_and_pot_rolls_over(self):
+        # ann holds the tournament winner, but nobody has three golfers left
         out = {str(i): "cut" for i in (3, 4, 5, 8, 9, 10, 13, 14, 15)}
         self.finish(out=out)
         self.assertEqual(self.game.status, GolfGame.Status.FINISHED)
-        self.assertEqual(self.balances(), {"ann": 30, "bob": -15, "cat": -15})
-        self.client.force_login(self.players[1])
+        self.assertEqual(self.balances(), {"ann": -15, "bob": -15, "cat": -15})
+        self.assertEqual(RolloverPot.objects.get(group=self.group).balance, 45)
+        self.client.force_login(self.players[0])
         page = self.client.get(reverse("golf_history"))
         self.assertEqual(page.context["total_pnl"], -15)
+        self.assertIsNone(page.context["history"][0]["secondary_winner"])
+
+    def test_withdrawing_is_fined_only_after_playing_a_shot(self):
+        data = leaderboard(4, "Official", self.totals, {"4": "wd", "5": "wd", "9": "dq"})
+        rows = {r["playerId"]: r for r in data["leaderboardRows"]}
+        # 4 never started and has no rounds; 9 has an empty round with a tee time
+        rows["4"]["rounds"] = []
+        rows["9"].update(thru="8:10am", rounds=[{"roundId": 1, "strokes": 0}])
+        # 5 pulled out three holes into round 1
+        rows["5"].update(thru="3", rounds=[{"roundId": 1, "strokes": None}])
+        self.update(THURSDAY + timedelta(days=4, hours=6), data)
+        fines = {r.user.username: r.fines_paid for r in self.game.results.all()}
+        self.assertEqual(fines, {"ann": 5, "bob": 0, "cat": 0})
+
+    def test_golfer_who_never_started_cannot_count(self):
+        data = leaderboard(1, "In Progress", self.totals, {str(i): "wd" for i in (1, 2, 3)})
+        for row in data["leaderboardRows"]:
+            if row["playerId"] in ("1", "2", "3"):
+                row.update(rounds=[{"roundId": 1, "strokes": 0}], thru="", total="E")
+        self.update(THURSDAY + timedelta(days=1, hours=6), data)
+        self.client.force_login(self.players[0])
+        page = self.client.get(reverse("golf_leaderboard", args=[self.game.id]))
+        last = page.context["player_rows"][-1]
+        self.assertEqual(last["entry"].user.username, "ann")
+        self.assertTrue(last["eliminated_from_main"])
+        self.assertEqual(last["fines"], 0)
+        self.assertContains(page, "Tournament Winner Pot")
 
     def test_tie_splits_the_main_pot(self):
         totals = dict(self.totals, **{"6": -14, "7": -13, "8": -12})

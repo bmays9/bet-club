@@ -43,7 +43,7 @@
         <div class="col-4">
             <div class="card text-center border-warning h-100">
                 <div class="card-body py-2 px-1">
-                    <div class="text-muted small">Secondary Pot</div>
+                    <div class="text-muted small">Tournament Winner Pot</div>
                     <div class="fs-5 text-warning fw-bold">&pound;{{ secondary_pot }}</div>
                 </div>
             </div>
@@ -87,7 +87,7 @@
                     <div class="text-end small">
                         {% if row.eliminated_from_main %}
                         <span class="badge bg-danger me-1">Eliminated</span>
-                        <span class="text-muted small">Tracking secondary pot only</span>
+                        <span class="text-muted small">Tournament winner pot only</span>
                         {% elif row.total_score is not None %}
                         {% if row.total_score > 0 %}
                         <span class="text-danger fw-bold fs-6">+{{ row.total_score }}</span>
@@ -151,7 +151,9 @@
                                         {% if t.missed_cut %}
                                         <span class="badge bg-danger ms-1">MC</span>
                                         {% endif %}
-                                        {% if not t.counting and not t.missed_cut and tournament_started %}
+                                        {% if t.did_not_start %}
+                                        <span class="badge bg-secondary ms-1" title="Withdrew before playing, no fine">WD</span>
+                                        {% elif not t.counting and not t.missed_cut and tournament_started %}
                                         <span class="badge bg-light text-muted border ms-1" title="Not counting">N/C</span>
                                         {% endif %}
                                     </td>

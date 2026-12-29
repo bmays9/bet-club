@@ -158,7 +158,7 @@ class GolfGame(models.Model):
 
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.OPEN)
 
-    # Rollover pot from previous event (secondary pot carried forward)
+    # Rollover pot from previous event (tournament winner pot carried forward)
     rollover_amount = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("0.00"))
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -295,7 +295,7 @@ class DraftPick(models.Model):
 
 class RolloverPot(models.Model):
     """
-    Tracks the secondary pot balance per group across events.
+    Tracks the tournament winner pot balance per group across events.
     Created/updated when fines are collected or pot is won/rolled.
     """
     group = models.OneToOneField(UserGroup, on_delete=models.CASCADE, related_name="golf_rollover")

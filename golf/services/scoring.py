@@ -33,6 +33,28 @@ def _total_vs_par(rounds):
     return sum(scores) if scores else None
 
 
+def _has_played(score):
+    """True if this round row shows the golfer hit a shot (a tee time doesn't count)."""
+    thru = (score.thru or "").strip("* ").upper()
+    return bool(score.score) or thru == "F" or (thru.isdigit() and int(thru) > 0)
+
+
+def get_golfers_out(event):
+    """
+    Golfers who can no longer count, as two sets of golfer ids:
+      missed    -- missed the cut, or withdrew / were disqualified after starting (fined)
+      withdrawn -- pulled out without playing a shot (no fine)
+    """
+    started = {s.golfer_id for s in GolferScore.objects.filter(event=event) if _has_played(s)}
+    missed, withdrawn = set(), set()
+    for entry in EventEntry.objects.filter(event=event):
+        if entry.is_out:
+            # Missing the cut always means they played
+            played = entry.status.strip().lower() == "cut" or entry.golfer_id in started
+            (missed if played else withdrawn).add(entry.golfer_id)
+    return missed, withdrawn
+
+
 def build_standings(game):
     """
     One row per player, best first.
@@ -53,13 +75,15 @@ def build_standings(game):
     ):
         picks_by_entry.setdefault(pick.game_entry_id, []).append(pick)
 
+    _, withdrawn = get_golfers_out(game.event)
     past_first_round = (game.event.current_round or 0) > 1
 
     rows = []
     for entry in game.game_entries.select_related("user").order_by("draft_position"):
         team = []
         for pick in picks_by_entry.get(entry.id, []):
-            rounds = rounds_by_golfer.get(pick.golfer_id, {})
+            did_not_start = pick.golfer_id in withdrawn
+            rounds = {} if did_not_start else rounds_by_golfer.get(pick.golfer_id, {})
             team.append({
                 "pick": pick,
                 "golfer": pick.golfer,
@@ -67,6 +91,7 @@ def build_standings(game):
                 "score_obj": rounds[max(rounds)] if rounds else None,
                 "rounds": rounds,
                 "missed_cut": pick.made_cut is False,
+                "did_not_start": did_not_start,
                 "total_vs_par": _total_vs_par(rounds),
                 "counting": False,
             })
@@ -85,7 +110,9 @@ def build_standings(game):
             t["counting"] = True
 
         # Before round 2 a golfer with no score may simply not have teed off yet
-        still_in = scored if past_first_round else [t for t in team if not t["missed_cut"]]
+        still_in = scored if past_first_round else [
+            t for t in team if not t["missed_cut"] and not t["did_not_start"]
+        ]
         eliminated = len(still_in) < game.scoring_picks
 
         missed_cuts = sum(t["missed_cut"] for t in team)
@@ -161,7 +188,7 @@ def update_pick_scores(game):
     event = game.event
     winners = get_winning_golfer_ids(event)
     cut_made = event.is_over or (event.current_round or 0) > CUT_ROUND
-    entries = {e.golfer_id: e for e in EventEntry.objects.filter(event=event)}
+    missed, withdrawn = get_golfers_out(event)
 
     strokes = {}
     for s in GolferScore.objects.filter(event=event, score__isnull=False):
@@ -169,14 +196,14 @@ def update_pick_scores(game):
 
     missed_by_entry = {}
     for pick in DraftPick.objects.filter(game=game):
-        entry = entries.get(pick.golfer_id)
-        if entry and entry.is_out:
+        if pick.golfer_id in missed:
             pick.made_cut = False
             missed_by_entry[pick.game_entry_id] = (
                 missed_by_entry.get(pick.game_entry_id, 0) + 1
             )
         else:
-            pick.made_cut = True if entry and cut_made else None
+            made_cut = cut_made and pick.golfer_id in strokes
+            pick.made_cut = True if made_cut and pick.golfer_id not in withdrawn else None
         pick.total_strokes = strokes.get(pick.golfer_id)
         pick.is_tournament_winner = pick.golfer_id in winners
         pick.save(update_fields=["made_cut", "total_strokes", "is_tournament_winner"])
@@ -199,8 +226,11 @@ def settle_game(game):
 
     1. Main pot -> lowest score vs par, split if tied. If every player is
        eliminated there is no winner, so nobody is charged the entry fee.
-    2. Fines -> charged once per golfer who missed the cut.
-    3. Secondary pot -> whoever picked the tournament winner, else it rolls over.
+    2. Fines -> charged once per golfer who missed the cut, even if every
+       player is eliminated.
+    3. Tournament winner pot (secondary_pot in the code) -> whoever picked the
+       tournament winner. It rolls over if nobody did, or if every player is
+       eliminated.
     4. GolfGameResult rows (used for the next draft order), then FINISHED.
     """
     # Lock the row: the live site can run more than one updater at once
@@ -255,7 +285,7 @@ def settle_game(game):
                 ),
             )
 
-    # -- 3. Secondary pot ----------------------------------------------
+    # -- 3. Tournament winner pot ----------------------------------------------
     # The group's RolloverPot is the only record of rolled-over money.
     # game.rollover_amount is a copy of it, so it must not be added as well.
     rollover, _ = RolloverPot.objects.select_for_update().get_or_create(group=game.group)
@@ -265,7 +295,9 @@ def settle_game(game):
         DraftPick.objects.filter(game=game, is_tournament_winner=True)
         .select_related("game_entry__user", "golfer")
     )
-    secondary_winners = list({p.game_entry.user for p in winning_picks})
+    secondary_winners = (
+        list({p.game_entry.user for p in winning_picks}) if qualified else []
+    )
 
     if secondary_winners and secondary_pot > 0:
         names = ", ".join(p.golfer.full_name for p in winning_picks)
@@ -274,8 +306,8 @@ def settle_game(game):
             winners=secondary_winners,
             prize_pool=secondary_pot,
             description=(
-                f"Golf Secondary Pot - {game.event.name} "
-                f"(picked tournament winner {names})"
+                f"Golf Tournament Winner Pot - {game.event.name} "
+                f"(picked {names})"
             ),
         )
         rollover.balance = Decimal("0.00")
