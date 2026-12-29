@@ -1,9 +1,11 @@
 ﻿# golf/management/commands/run_golf_draft.py
 from django.core.management.base import BaseCommand
+from datetime import timedelta
 from django.utils import timezone
 from golf.models import GolfGame
+from golf.utils import GIVE_UP_AFTER_DAYS
 from golf.services.draft import maybe_start_draft, process_expired_slots, draft_is_complete
-from golf.services.scoring import update_pick_scores, check_cut, settle_game
+from golf.services.scoring import process_active_games
 
 
 class Command(BaseCommand):
@@ -43,21 +45,13 @@ class Command(BaseCommand):
                 )
 
         # -- 3. Update scores for active games -------------------------
+        # Older games are left alone, the same as in the background updater
         active_games = GolfGame.objects.filter(
-            status=GolfGame.Status.ACTIVE
+            status=GolfGame.Status.ACTIVE,
+            event__end_date__gte=timezone.now() - timedelta(days=GIVE_UP_AFTER_DAYS),
         ).select_related("event", "group")
 
-        for game in active_games:
-            update_pick_scores(game)
-            check_cut(game)
-            self.stdout.write(f"Scores updated: {game}")
-
-            # Settle if tournament is finished
-            event_status = game.event.status.lower()
-            if event_status in ("finished", "complete", "official"):
-                settle_game(game)
-                self.stdout.write(
-                    self.style.SUCCESS(f"Game settled: {game}")
-                )
+        for game in process_active_games(active_games):
+            self.stdout.write(self.style.SUCCESS(f"Game settled: {game}"))
 
         self.stdout.write(self.style.SUCCESS("Golf draft processing complete."))

@@ -1,4 +1,5 @@
 ﻿# golf/views.py
+from django.http import Http404
 from django.shortcuts import render, get_object_or_404, redirect
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
@@ -15,7 +16,16 @@ from golf.forms import CreateGolfGameForm
 from golf.services.draft import (
     submit_pick, get_available_golfers, get_best_available_for_player
 )
+from golf.services.scoring import build_standings, get_secondary_pot
 from golf.utils import maybe_fetch_golf_events
+
+
+def get_event_or_404(tourn_id):
+    """The API reuses tourn_id every year, so links always mean the newest event."""
+    event = GolfEvent.objects.filter(tourn_id=tourn_id).order_by("-year").first()
+    if event is None:
+        raise Http404("No such golf event")
+    return event
 
 
 # ---------------------------------------------
@@ -151,7 +161,7 @@ def filtered_events(request):
 
 @login_required
 def create_golf_game(request, event_id):
-    event = get_object_or_404(GolfEvent, tourn_id=event_id)
+    event = get_event_or_404(event_id)
 
     if request.method == "POST":
         form = CreateGolfGameForm(request.POST, user=request.user)
@@ -261,7 +271,7 @@ def golf_game_detail(request, game_id):
 
     # Secondary pot = fines collected so far + rollover
     total_fines = sum(e.total_fines for e in entries)
-    secondary_pot = total_fines + (rollover.balance if rollover else 0) + game.rollover_amount
+    secondary_pot = total_fines + (rollover.balance if rollover else 0)
 
     # Group members who haven't joined yet
     joined_user_ids = set(entries.values_list("user_id", flat=True))
@@ -363,7 +373,7 @@ def golf_game_detail(request, game_id):
         "picked_by": picked_by,
         "main_pot": game.total_main_pot,
         "secondary_pot": secondary_pot,
-        "rollover_amount": game.rollover_amount,
+        "rollover_amount": rollover.balance if rollover else 0,
         "now": now(),
     }
     return render(request, "golf/game_detail.html", context)
@@ -375,7 +385,7 @@ def golf_game_detail(request, game_id):
 
 @login_required
 def pick_order_view(request, event_id):
-    event = get_object_or_404(GolfEvent, tourn_id=event_id)
+    event = get_event_or_404(event_id)
     entries = EventEntry.objects.filter(event=event).select_related("golfer").order_by(
         "golfer__world_ranking"
     )
@@ -496,7 +506,7 @@ def make_draft_pick(request, game_id):
 # ---------------------------------------------
 
 def event_entries_view(request, event_id):
-    event = get_object_or_404(GolfEvent, tourn_id=event_id)
+    event = get_event_or_404(event_id)
     entries = EventEntry.objects.filter(event=event).select_related("golfer").order_by(
         "golfer__world_ranking"
     )
@@ -533,133 +543,19 @@ def leaderboard_view(request, game_id):
         or GolferScore.objects.filter(event=event).exists()
     )
 
-    # ---- All picks for the game ----
-    all_picks = (
-        DraftPick.objects
-        .filter(game=game)
-        .select_related("golfer", "game_entry__user")
-        .order_by("game_entry__draft_position", "round_number")
-    )
+    all_picks = list(DraftPick.objects.filter(game=game))
 
-    # ---- All round scores per golfer from DB ----
-    # latest_scores: golfer_id -> most recent GolferScore (for position/thru/total)
-    # all_round_scores: golfer_id -> {round_num: GolferScore}
-    latest_scores = {}
+    # Same standings that settlement uses, so the page and the payout agree
+    player_rows = build_standings(game)
+    for row in player_rows:
+        row["is_user"] = row["entry"].user == request.user
+    if not tournament_started:
+        player_rows.sort(key=lambda r: r["entry"].draft_position or 0)
+
     all_round_scores = {}
     if tournament_started:
-        scores_qs = (
-            GolferScore.objects
-            .filter(event=event)
-            .order_by("golfer_id", "-round")
-        )
-        for s in scores_qs:
-            if s.golfer_id not in latest_scores:
-                latest_scores[s.golfer_id] = s
+        for s in GolferScore.objects.filter(event=event):
             all_round_scores.setdefault(s.golfer_id, {})[s.round] = s
-
-    # ---- Build player standings ----
-    entries = game.game_entries.select_related("user").order_by("draft_position")
-    player_rows = []
-
-    for entry in entries:
-        picks = [p for p in all_picks if p.game_entry_id == entry.id]
-
-        team = []
-        missed_cut_count = 0
-        for pick in picks:
-            score_obj = latest_scores.get(pick.golfer_id)
-            made_cut = pick.made_cut
-            missed = not made_cut if made_cut is not None else False
-            if missed:
-                missed_cut_count += 1
-
-            rounds = all_round_scores.get(pick.golfer_id, {})
-            team.append({
-                "pick": pick,
-                "golfer": pick.golfer,
-                "round_number": pick.round_number,
-                "score_obj": score_obj,
-                "rounds": rounds,
-                "missed_cut": missed,
-            })
-
-        # Best scoring_picks scores count toward standing
-        scoring_count = game.scoring_picks
-
-        def get_total(t):
-            """Get total score vs par. Check all round rows for a non-None total."""
-            # First check latest round row
-            s = t["score_obj"]
-            if s and s.total_score is not None:
-                return s.total_score
-            # Check all round rows for any non-None total_score
-            rounds = t["rounds"]
-            if rounds:
-                for r in sorted(rounds.values(), key=lambda x: -x.round):
-                    if r.total_score is not None:
-                        return r.total_score
-                # Fall back: sum round_score values
-                scores = [r.round_score for r in rounds.values() if r.round_score is not None]
-                return sum(scores) if scores else None
-            return None
-
-        for t in team:
-            t["total_vs_par"] = get_total(t)
-            t["counting"] = False  # will be set below
-
-        # Sort team: best scores first, missed cuts last
-        def team_sort_key(t):
-            if t["missed_cut"]:
-                return (2, 9999)
-            if t["total_vs_par"] is None:
-                return (1, 9999)
-            return (0, t["total_vs_par"])
-
-        team.sort(key=team_sort_key)
-
-        # Mark the best scoring_count as counting (missed cuts NEVER count)
-        counting_so_far = 0
-        for t in team:
-            if not t["missed_cut"] and t["total_vs_par"] is not None and counting_so_far < scoring_count:
-                t["counting"] = True
-                counting_so_far += 1
-
-        best_scores = [t for t in team if t["counting"]]
-        fines = missed_cut_count * game.missed_cut_fine
-
-        # Player is eliminated from main pot if they have fewer than
-        # scoring_count valid (non-cut) picks with scores
-        valid_picks = [t for t in team if not t["missed_cut"] and t["total_vs_par"] is not None]
-        eliminated_from_main = len(valid_picks) < scoring_count
-
-        if eliminated_from_main:
-            total = None  # void score
-        elif best_scores:
-            total = sum(t["total_vs_par"] for t in best_scores)
-        else:
-            total = None
-
-        player_rows.append({
-            "entry": entry,
-            "team": team,
-            "total_score": total,
-            "fines": fines,
-            "missed_cuts": missed_cut_count,
-            "eliminated_from_main": eliminated_from_main,
-            "is_user": entry.user == request.user,
-        })
-
-    # Sort by total score ascending (lower = better in stroke play)
-    if tournament_started:
-        def standing_sort(r):
-            if r["eliminated_from_main"]:
-                return (1, 9999)
-            if r["total_score"] is None:
-                return (0, 9999)
-            return (0, r["total_score"])
-        player_rows.sort(key=standing_sort)
-    else:
-        player_rows.sort(key=lambda r: r["entry"].draft_position or 0)
 
     # ---- Full tournament leaderboard from DB ----
     event_leaderboard = []
@@ -715,7 +611,7 @@ def leaderboard_view(request, game_id):
         "user_pick_golfer_ids": user_pick_golfer_ids,
         "all_picked_ids": all_picked_ids,
         "main_pot": game.total_main_pot,
-        "secondary_pot": game.total_secondary_pot if hasattr(game, 'total_secondary_pot') else 0,
+        "secondary_pot": get_secondary_pot(game, sum(r["fines"] for r in player_rows)),
         "scoring_picks": game.scoring_picks,
     })
 
@@ -746,7 +642,9 @@ def golf_history(request):
         user_result = entries.filter(user=request.user).first()
 
         # Main pot winner(s) - rank 1
-        main_winners = [e for e in entries if e.final_rank == 1]
+        main_winners = [
+            e for e in entries if e.final_rank == 1 and e.final_score is not None
+        ]
 
         # Secondary pot winner - whoever picked the tournament winner
         secondary_winner_pick = (
@@ -766,7 +664,8 @@ def golf_history(request):
             ).first()
             if result:
                 income = result.main_pot_won + result.secondary_pot_won
-                cost = game.entry_fee + result.fines_paid
+                # No winner means the main pot was void and nobody paid in
+                cost = result.fines_paid + (game.entry_fee if main_winners else 0)
                 pnl = income - cost
 
         history.append({

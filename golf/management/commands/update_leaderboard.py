@@ -129,7 +129,7 @@ def save_leaderboard(event, data):
         if not golfer:
             continue
         status = safe_str(p.get("status"))
-        made_cut = status.lower() not in ("cut", "wd", "dq")
+        made_cut = status.lower() not in EventEntry.OUT_STATUSES
         if golfer.id in existing_entries:
             e = existing_entries[golfer.id]
             e.status = status
@@ -173,13 +173,19 @@ def save_leaderboard(event, data):
         else:
             thru = thru_raw
 
+        # Position and thru belong to the last round this golfer has played
+        latest_round = max(
+            (safe_int(rd.get("roundId")) or 0 for rd in p.get("rounds", [])),
+            default=0,
+        )
+
         for rd in p.get("rounds", []):
             round_num = safe_int(rd.get("roundId"))
             if not round_num:
                 continue
             strokes = safe_int(rd.get("strokes"))
             round_score = safe_int(rd.get("scoreToPar"))
-            is_current = (round_num == current_round)
+            is_current = (round_num == latest_round)
 
             key = (golfer.id, round_num)
             defaults = {
@@ -211,104 +217,14 @@ def save_leaderboard(event, data):
     # ------------------------------------------------------------------
     # 4. Update event status and round
     # ------------------------------------------------------------------
-    # If we got leaderboard data, tournament is definitely not "Scheduled"
-    if event_status:
-        event.status = event_status
-    elif saved > 0:
-        # API didn't return a status but we have scores -- mark as In Progress
-        event.status = "In Progress"
+    # We have leaderboard rows, so with no status the event must be under way
+    event.status = event_status or "In Progress"
     event.current_round = current_round
     event.save(update_fields=["status", "current_round"])
 
     saved = len(golfer_data)
-    print(f"  {saved} golfers | Round {current_round} | Status: {event_status}")
+    print(f"  {saved} golfers | Round {current_round} | Status: {event.status}")
     return saved
-
-
-def apply_missed_cut_fines(event, current_round):
-    """
-    After round 2 completes, charge missed cut fines to players
-    and add them to the secondary pot for each active game.
-    Only runs once per game (checks if fines already applied).
-    """
-    if current_round < 3:
-        return  # Cut not yet happened
-
-    from golf.models import GolfGame, DraftPick, GolfGameEntry
-    from bank.services import apply_batch
-    from decimal import Decimal
-
-    games = GolfGame.objects.filter(
-        event=event,
-        status=GolfGame.Status.ACTIVE,
-    )
-
-    for game in games:
-        # Check if fines already applied for this game
-        from golf.models import GolfGameEntry
-        entries_with_fines = GolfGameEntry.objects.filter(
-            game=game, total_fines__gt=0
-        )
-        # Only apply once - if any entry already has fines, skip
-        if entries_with_fines.exists():
-            continue
-
-        # Find picks where the golfer missed the cut
-        cut_picks = DraftPick.objects.filter(
-            game=game,
-            game_entry__game=game,
-        ).select_related("golfer", "game_entry__user")
-
-        # Update made_cut on picks from EventEntry
-        from golf.models import EventEntry
-        entry_status = {
-            ee.golfer_id: ee.made_cut
-            for ee in EventEntry.objects.filter(event=event)
-        }
-
-        missed_cut_users = set()
-        for pick in cut_picks:
-            made_cut = entry_status.get(pick.golfer_id)
-            if made_cut is False:  # explicitly missed
-                pick.made_cut = False
-                pick.save(update_fields=["made_cut"])
-                missed_cut_users.add(pick.game_entry.user)
-
-        if not missed_cut_users:
-            continue
-
-        # Charge fines and add to secondary pot via apply_batch
-        fine_amount = game.missed_cut_fine
-        total_fines = fine_amount * len(missed_cut_users)
-
-        apply_batch(
-            group=game.group,
-            entrants=list(missed_cut_users),
-            winners=[],
-            entry_fee=fine_amount,
-            prize_pool=Decimal("0.00"),
-            description=f"Golf missed cut fines - {event.name} (#{game.id})",
-        )
-
-        # Record fines on GolfGameEntry
-        for pick in cut_picks:
-            if pick.game_entry.user in missed_cut_users:
-                entry = GolfGameEntry.objects.get(
-                    game=game, user=pick.game_entry.user
-                )
-                entry.total_fines = fine_amount
-                entry.save(update_fields=["total_fines"])
-
-        # Add fines to rollover/secondary pot
-        from golf.models import RolloverPot
-        rollover, _ = RolloverPot.objects.get_or_create(
-            group=game.group,
-            defaults={"balance": Decimal("0.00")}
-        )
-        rollover.balance += total_fines
-        rollover.save(update_fields=["balance"])
-
-        print(f"  Applied fines: {len(missed_cut_users)} players x GBP{fine_amount} = GBP{total_fines}")
 
 
 class Command(BaseCommand):
@@ -322,7 +238,11 @@ class Command(BaseCommand):
 
         event_id = options.get("event_id")
         if event_id:
-            events = GolfEvent.objects.filter(tourn_id=event_id).select_related("tour")
+            # The same tourn_id is reused every year, so take the newest
+            newest = GolfEvent.objects.filter(tourn_id=event_id).order_by("-year").first()
+            events = GolfEvent.objects.filter(
+                pk=newest.pk if newest else None
+            ).select_related("tour")
         else:
             today = now()
             events = GolfEvent.objects.filter(
@@ -340,10 +260,5 @@ class Command(BaseCommand):
             if data:
                 count = save_leaderboard(event, data)
                 self.stdout.write(self.style.SUCCESS(f"  Done: {count} golfers"))
-                # Apply missed cut fines after R2
-                current_round = safe_int(data.get("roundId")) or event.current_round or 1
-                if current_round >= 3:
-                    self.stdout.write("  Checking missed cut fines...")
-                    apply_missed_cut_fines(event, current_round)
 
         self.stdout.write(self.style.SUCCESS("Leaderboard update complete."))

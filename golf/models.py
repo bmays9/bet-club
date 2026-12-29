@@ -20,7 +20,7 @@ class GolfTour(models.Model):
 
 
 class GolfEvent(models.Model):
-    tourn_id = models.CharField(max_length=50, unique=True)
+    tourn_id = models.CharField(max_length=50)  # reused every year for the same event
     name = models.CharField(max_length=255)
     tour = models.ForeignKey(GolfTour, on_delete=models.CASCADE)
     year = models.IntegerField()
@@ -32,9 +32,24 @@ class GolfEvent(models.Model):
     status = models.CharField(max_length=50, blank=True)
     current_round = models.IntegerField(null=True, blank=True)
     timezone = models.CharField(max_length=100, blank=True)
+    last_leaderboard_check = models.DateTimeField(null=True, blank=True)
+
+    # Statuses that mean the final result is confirmed
+    OVER_STATUSES = ("official", "complete", "completed", "finished")
+
+    class Meta:
+        unique_together = ("tourn_id", "year")
 
     def __str__(self):
         return f"{self.name} ({self.year})"
+
+    @property
+    def is_over(self):
+        """True once the API confirms the result, and never before the last day."""
+        return (
+            (self.status or "").strip().lower() in self.OVER_STATUSES
+            and timezone.now().date() >= self.end_date.date()
+        )
 
     @property
     def draft_opens(self):
@@ -66,11 +81,18 @@ class EventEntry(models.Model):
     status = models.CharField(max_length=50, blank=True)
     made_cut = models.BooleanField(null=True, blank=True)  # None=unknown, True=yes, False=no
 
+    # Cut, withdrawn or disqualified: cannot count towards a team
+    OUT_STATUSES = ("cut", "wd", "dq", "withdrawn", "disqualified")
+
     class Meta:
         unique_together = ('event', 'golfer')
 
     def __str__(self):
         return f"{self.golfer} in {self.event}"
+
+    @property
+    def is_out(self):
+        return (self.status or "").strip().lower() in self.OUT_STATUSES
 
 
 class GolferScore(models.Model):

@@ -88,9 +88,12 @@ def maybe_update():
 
     # --- Golf ---
     try:
-        from golf.utils import maybe_update_rankings, maybe_update_leaderboard
+        from golf.utils import (
+            advance_drafts, maybe_update_rankings, maybe_update_leaderboard,
+        )
+        advance_drafts()                 # no API calls
         maybe_update_rankings()          # once a month
-        maybe_update_leaderboard()       # once daily for in-progress tournaments
+        maybe_update_leaderboard()       # once daily until the event is over, then settles
     except Exception:
         print("[UPDATER] golf update failed:")
         traceback.print_exc()

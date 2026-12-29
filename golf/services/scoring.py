@@ -1,18 +1,18 @@
-﻿# golf/services/scoring.py
+# golf/services/scoring.py
 """
 Scoring and settlement logic:
-  - update_pick_scores()     -- updates DraftPick scores from GolferScore data
-  - check_cut()              -- marks made_cut on DraftPick after round 2
-  - settle_game()            -- called at tournament end, pays out via apply_batch
+  - build_standings()        -- ranks the players (used by the game page AND settlement)
+  - update_pick_scores()     -- copies strokes, cut and winner onto each DraftPick
+  - settle_game()            -- pays out once the event is confirmed over
+  - process_active_games()   -- runs the two steps above for a list of games
 """
 
-from decimal import Decimal
+from decimal import Decimal, ROUND_DOWN
+
 from django.db import transaction
-from django.utils import timezone
 
 from golf.models import (
-    GolfGame, GolfGameEntry, DraftPick, GolferScore,
-    EventEntry, RolloverPot, GolfGameResult,
+    GolfGame, DraftPick, GolferScore, EventEntry, RolloverPot, GolfGameResult,
 )
 from bank.services import apply_batch
 
@@ -20,183 +20,270 @@ from bank.services import apply_batch
 CUT_ROUND = 2  # cut determined after round 2
 
 
+# ---------------------------------------------
+# Standings
+# ---------------------------------------------
+
+def _total_vs_par(rounds):
+    """Total vs par from the newest round that has one, else the sum of the rounds."""
+    for r in sorted(rounds.values(), key=lambda x: -x.round):
+        if r.total_score is not None:
+            return r.total_score
+    scores = [r.round_score for r in rounds.values() if r.round_score is not None]
+    return sum(scores) if scores else None
+
+
+def build_standings(game):
+    """
+    One row per player, best first.
+
+    The best `scoring_picks` golfers count, by score vs par. Golfers who missed
+    the cut, withdrew or were disqualified never count. A player who no longer
+    has enough golfers left is eliminated from the main pot.
+    """
+    rounds_by_golfer = {}
+    for s in GolferScore.objects.filter(event=game.event):
+        rounds_by_golfer.setdefault(s.golfer_id, {})[s.round] = s
+
+    picks_by_entry = {}
+    for pick in (
+        DraftPick.objects.filter(game=game)
+        .select_related("golfer")
+        .order_by("round_number")
+    ):
+        picks_by_entry.setdefault(pick.game_entry_id, []).append(pick)
+
+    past_first_round = (game.event.current_round or 0) > 1
+
+    rows = []
+    for entry in game.game_entries.select_related("user").order_by("draft_position"):
+        team = []
+        for pick in picks_by_entry.get(entry.id, []):
+            rounds = rounds_by_golfer.get(pick.golfer_id, {})
+            team.append({
+                "pick": pick,
+                "golfer": pick.golfer,
+                "round_number": pick.round_number,
+                "score_obj": rounds[max(rounds)] if rounds else None,
+                "rounds": rounds,
+                "missed_cut": pick.made_cut is False,
+                "total_vs_par": _total_vs_par(rounds),
+                "counting": False,
+            })
+
+        # Best scores first, then golfers with no score, then missed cuts
+        team.sort(key=lambda t: (
+            2 if t["missed_cut"] else 1 if t["total_vs_par"] is None else 0,
+            t["total_vs_par"] or 0,
+        ))
+
+        scored = [
+            t for t in team if not t["missed_cut"] and t["total_vs_par"] is not None
+        ]
+        counting = scored[:game.scoring_picks]
+        for t in counting:
+            t["counting"] = True
+
+        # Before round 2 a golfer with no score may simply not have teed off yet
+        still_in = scored if past_first_round else [t for t in team if not t["missed_cut"]]
+        eliminated = len(still_in) < game.scoring_picks
+
+        missed_cuts = sum(t["missed_cut"] for t in team)
+        rows.append({
+            "entry": entry,
+            "team": team,
+            "total_score": (
+                sum(t["total_vs_par"] for t in counting)
+                if counting and not eliminated else None
+            ),
+            "total_strokes": sum(
+                r.score or 0 for t in counting for r in t["rounds"].values()
+            ),
+            "fines": missed_cuts * game.missed_cut_fine,
+            "missed_cuts": missed_cuts,
+            "eliminated_from_main": eliminated,
+        })
+
+    # Lowest score first, then no score yet, then eliminated
+    rows.sort(key=lambda r: (
+        2 if r["eliminated_from_main"] else 1 if r["total_score"] is None else 0,
+        r["total_score"] or 0,
+    ))
+
+    # Ties share a rank; players without a score all come after those with one
+    with_score = sum(r["total_score"] is not None for r in rows)
+    for i, row in enumerate(rows):
+        if row["total_score"] is None:
+            row["rank"] = with_score + 1
+        elif i > 0 and row["total_score"] == rows[i - 1]["total_score"]:
+            row["rank"] = rows[i - 1]["rank"]
+        else:
+            row["rank"] = i + 1
+    return rows
+
+
+def get_secondary_pot(game, fines):
+    """This game's fines plus whatever the group has rolled over from earlier events."""
+    if game.status == GolfGame.Status.FINISHED:
+        won = sum(r.secondary_pot_won for r in game.results.all())
+        return won or fines
+    rollover = RolloverPot.objects.filter(group=game.group).first()
+    return fines + (rollover.balance if rollover else Decimal("0.00"))
+
+
+# ---------------------------------------------
+# Copy event results onto the picks
+# ---------------------------------------------
+
+def get_winning_golfer_ids(event):
+    """
+    Golfers in 1st place in the final round, or an empty set until the event
+    is confirmed over.
+    """
+    if not event.is_over:
+        return set()
+    scores = GolferScore.objects.filter(event=event)
+    last = scores.order_by("-round").first()
+    if not last:
+        return set()
+    return set(
+        scores.filter(round=last.round, position__in=["1", "T1"])
+        .values_list("golfer_id", flat=True)
+    )
+
+
 def update_pick_scores(game):
     """
-    For each DraftPick in the game, sum all completed round scores
-    and update total_strokes. Also flags tournament winner.
+    Refresh strokes, cut and winner on every pick, and each player's fines.
+    Safe to run repeatedly: everything is recalculated, nothing is added up
+    twice, and no money moves here (fines are charged once, in settle_game).
     """
-    picks = DraftPick.objects.filter(game=game).select_related("golfer", "game_entry")
+    event = game.event
+    winners = get_winning_golfer_ids(event)
+    cut_made = event.is_over or (event.current_round or 0) > CUT_ROUND
+    entries = {e.golfer_id: e for e in EventEntry.objects.filter(event=event)}
 
-    # Find the tournament leader (lowest total strokes among those who made cut)
-    winner_golfer_id = None
-    if game.event.status.lower() in ("finished", "complete", "official"):
-        # Get the golfer with position "1" or "T1"
-        leader = (
-            GolferScore.objects
-            .filter(event=game.event, round=4)
-            .order_by("position")
-            .first()
+    strokes = {}
+    for s in GolferScore.objects.filter(event=event, score__isnull=False):
+        strokes[s.golfer_id] = strokes.get(s.golfer_id, 0) + s.score
+
+    missed_by_entry = {}
+    for pick in DraftPick.objects.filter(game=game):
+        entry = entries.get(pick.golfer_id)
+        if entry and entry.is_out:
+            pick.made_cut = False
+            missed_by_entry[pick.game_entry_id] = (
+                missed_by_entry.get(pick.game_entry_id, 0) + 1
+            )
+        else:
+            pick.made_cut = True if entry and cut_made else None
+        pick.total_strokes = strokes.get(pick.golfer_id)
+        pick.is_tournament_winner = pick.golfer_id in winners
+        pick.save(update_fields=["made_cut", "total_strokes", "is_tournament_winner"])
+
+    for game_entry in game.game_entries.all():
+        game_entry.total_fines = (
+            missed_by_entry.get(game_entry.id, 0) * game.missed_cut_fine
         )
-        if leader:
-            winner_golfer_id = leader.golfer_id
-
-    for pick in picks:
-        rounds = GolferScore.objects.filter(golfer=pick.golfer, event=game.event)
-        if rounds.exists():
-            total = sum(r.score for r in rounds if r.score is not None)
-            pick.total_strokes = total
-            pick.is_tournament_winner = (pick.golfer_id == winner_golfer_id)
-            pick.save(update_fields=["total_strokes", "is_tournament_winner"])
+        game_entry.save(update_fields=["total_fines"])
 
 
-def check_cut(game):
-    """
-    After round 2 completes, determine which golfers made/missed the cut.
-    Updates DraftPick.made_cut and GolfGameEntry.total_fines.
-    """
-    if not game.event.current_round or game.event.current_round < CUT_ROUND + 1:
-        return  # Cut not yet determined
-
-    picks = DraftPick.objects.filter(game=game).select_related("golfer", "game_entry")
-
-    for pick in picks:
-        if pick.made_cut is not None:
-            continue  # already determined
-
-        entry = EventEntry.objects.filter(
-            event=game.event, golfer=pick.golfer
-        ).first()
-
-        if not entry:
-            continue
-
-        # Missed cut: status contains "cut", "wd", "dq" or made_cut=False
-        status_lower = entry.status.lower()
-        missed = (
-            entry.made_cut is False
-            or any(s in status_lower for s in ["cut", "wd", "dq", "withdraw"])
-        )
-
-        pick.made_cut = not missed
-        pick.save(update_fields=["made_cut"])
-
-        if missed:
-            game_entry = pick.game_entry
-            game_entry.total_fines += game.missed_cut_fine
-            game_entry.save(update_fields=["total_fines"])
-
+# ---------------------------------------------
+# Settlement
+# ---------------------------------------------
 
 @transaction.atomic
 def settle_game(game):
     """
-    Called at tournament end. Handles:
-    1. Score each player's best N golfers -> rank players
-    2. Main pot -> winner takes all (entry fees)
-    3. Secondary pot -> player who picked the tournament winner
-       (or rolls over to next game in the group)
-    4. Fines -> deducted from each player's balance per missed golfer
-    5. GolfGameResult rows created for draft order next time
-    6. RolloverPot updated
-    7. game.status = FINISHED
+    Pay out a game once its event is confirmed over. Returns True if it settled.
+
+    1. Main pot -> lowest score vs par, split if tied. If every player is
+       eliminated there is no winner, so nobody is charged the entry fee.
+    2. Fines -> charged once per golfer who missed the cut.
+    3. Secondary pot -> whoever picked the tournament winner, else it rolls over.
+    4. GolfGameResult rows (used for the next draft order), then FINISHED.
     """
+    # Lock the row: the live site can run more than one updater at once
+    game = (
+        GolfGame.objects.select_for_update(of=("self",))
+        .select_related("event", "group")
+        .get(pk=game.pk)
+    )
+    if game.status != GolfGame.Status.ACTIVE:
+        return False
+    if not get_winning_golfer_ids(game.event):
+        return False  # not confirmed over, or no final positions yet
 
-    entries = list(game.game_entries.select_related("user"))
-    if not entries:
-        return
+    update_pick_scores(game)
+    rows = build_standings(game)
+    if not rows:
+        return False
 
-    # -- 1. Score each player ------------------------------------------
-    scoring_picks = game.scoring_picks  # best N count (default 3)
-
-    player_scores = []
-    for entry in entries:
-        picks = (
-            DraftPick.objects
-            .filter(game_entry=entry, made_cut=True)
-            .exclude(total_strokes=None)
-            .order_by("total_strokes")
+    # -- Final ranks ---------------------------------------------------
+    qualified = [r for r in rows if r["total_score"] is not None]
+    for row in rows:
+        entry = row["entry"]
+        entry.final_rank = row["rank"]
+        entry.final_score = (
+            row["total_strokes"] if row["total_score"] is not None else None
         )
-        best = list(picks[:scoring_picks])
-        score = sum(p.total_strokes for p in best) if best else 9999
-        player_scores.append((entry, score))
-
-    player_scores.sort(key=lambda x: x[1])  # lowest strokes wins
-
-    # Assign ranks (handle ties)
-    rank = 1
-    for i, (entry, score) in enumerate(player_scores):
-        if i > 0 and score != player_scores[i - 1][1]:
-            rank = i + 1
-        entry.final_score = score
-        entry.final_rank = rank
         entry.save(update_fields=["final_score", "final_rank"])
 
-    # -- 2. Main pot ---------------------------------------------------
-    all_users = [e.user for e in entries]
-    winner_entry, _ = player_scores[0]
-    main_pot = game.entry_fee * len(entries)
+    # -- 1. Main pot ---------------------------------------------------
+    winners = [r["entry"].user for r in qualified if r["rank"] == 1]
+    main_pot = game.entry_fee * len(rows)
+    if winners:
+        apply_batch(
+            group=game.group,
+            entrants=[r["entry"].user for r in rows],
+            winners=winners,
+            entry_fee=game.entry_fee,
+            prize_pool=main_pot,
+            description=f"Golf Main Pot - {game.event.name} ({game.group.name})",
+        )
 
-    # Handle tied winners -- split pot
-    top_score = player_scores[0][1]
-    winners = [e.user for e, s in player_scores if s == top_score]
-
-    apply_batch(
-        group=game.group,
-        entrants=all_users,
-        winners=winners,
-        entry_fee=game.entry_fee,
-        prize_pool=main_pot,
-        description=f"Golf Main Pot - {game.event.name} ({game.group.name})",
-    )
-
-    # -- 3. Fines -> secondary pot --------------------------------------
-    total_fines = sum(e.total_fines for e in entries)
-
-    # Charge each player their fines
-    for entry in entries:
-        if entry.total_fines > 0:
+    # -- 2. Fines ------------------------------------------------------
+    for row in rows:
+        if row["fines"] > 0:
             apply_batch(
                 group=game.group,
-                entrants=[entry.user],
-                winners=[],
-                entry_fee=entry.total_fines,
-                prize_pool=Decimal("0.00"),
+                entrants=[row["entry"].user],
+                entry_fee=row["fines"],
                 description=(
                     f"Golf Missed Cut Fines - {game.event.name} "
-                    f"({entry.total_fines / game.missed_cut_fine:.0f} golfer(s))"
+                    f"({row['missed_cuts']} golfer(s))"
                 ),
             )
 
-    # -- 4. Secondary pot payout ---------------------------------------
-    rollover, _ = RolloverPot.objects.get_or_create(group=game.group)
-    secondary_pot = total_fines + rollover.balance + game.rollover_amount
+    # -- 3. Secondary pot ----------------------------------------------
+    # The group's RolloverPot is the only record of rolled-over money.
+    # game.rollover_amount is a copy of it, so it must not be added as well.
+    rollover, _ = RolloverPot.objects.select_for_update().get_or_create(group=game.group)
+    secondary_pot = sum(r["fines"] for r in rows) + rollover.balance
 
-    # Find who picked the tournament winner
-    winning_pick = DraftPick.objects.filter(
-        game=game, is_tournament_winner=True
-    ).select_related("game_entry__user").first()
+    winning_picks = list(
+        DraftPick.objects.filter(game=game, is_tournament_winner=True)
+        .select_related("game_entry__user", "golfer")
+    )
+    secondary_winners = list({p.game_entry.user for p in winning_picks})
 
-    if winning_pick and secondary_pot > 0:
-        secondary_winner = winning_pick.game_entry.user
+    if secondary_winners and secondary_pot > 0:
+        names = ", ".join(p.golfer.full_name for p in winning_picks)
         apply_batch(
             group=game.group,
-            entrants=[],       # fines already collected above
-            winners=[secondary_winner],
-            entry_fee=Decimal("0.00"),
+            winners=secondary_winners,
             prize_pool=secondary_pot,
             description=(
                 f"Golf Secondary Pot - {game.event.name} "
-                f"(picked tournament winner {winning_pick.golfer.full_name})"
+                f"(picked tournament winner {names})"
             ),
         )
         rollover.balance = Decimal("0.00")
     else:
-        # Roll over to next game
         rollover.balance = secondary_pot
-
     rollover.last_event = game.event
     rollover.save()
 
-    # Pass rollover forward to the next open game in this group
     next_game = (
         GolfGame.objects
         .filter(group=game.group, status=GolfGame.Status.OPEN)
@@ -204,31 +291,40 @@ def settle_game(game):
         .order_by("event__start_date")
         .first()
     )
-    if next_game and rollover.balance > 0:
+    if next_game:
         next_game.rollover_amount = rollover.balance
         next_game.save(update_fields=["rollover_amount"])
 
-    # -- 5. GolfGameResult ---------------------------------------------
-    for entry, score in player_scores:
-        won_secondary = (
-            secondary_pot if (
-                winning_pick and winning_pick.game_entry == entry and rollover.balance == 0
-            ) else Decimal("0.00")
-        )
-        won_main = main_pot / len(winners) if entry.user in winners else Decimal("0.00")
+    # -- 4. Results, then finished -------------------------------------
+    def share(pot, users, user):
+        if user not in users:
+            return Decimal("0.00")
+        return (pot / len(users)).quantize(Decimal("0.01"), rounding=ROUND_DOWN)
 
+    for row in rows:
+        entry = row["entry"]
         GolfGameResult.objects.update_or_create(
             game=game,
             user=entry.user,
             defaults={
                 "final_rank": entry.final_rank,
-                "final_score": score,
-                "main_pot_won": won_main,
-                "secondary_pot_won": won_secondary,
-                "fines_paid": entry.total_fines,
+                "final_score": entry.final_score,
+                "main_pot_won": share(main_pot, winners, entry.user),
+                "secondary_pot_won": share(secondary_pot, secondary_winners, entry.user),
+                "fines_paid": row["fines"],
             },
         )
 
-    # -- 6. Mark game finished -----------------------------------------
     game.status = GolfGame.Status.FINISHED
     game.save(update_fields=["status"])
+    return True
+
+
+def process_active_games(games):
+    """Refresh each active game and settle it if its event is over. Returns settled games."""
+    settled = []
+    for game in games:
+        update_pick_scores(game)
+        if settle_game(game):
+            settled.append(game)
+    return settled

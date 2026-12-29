@@ -75,17 +75,25 @@ class Command(BaseCommand):
                     purse = int(purse_raw.get("$numberInt", 0)) if isinstance(purse_raw, dict) else 0
                     week_number = int(event_data["date"].get("weekNumber", 0))
 
+                    # The API reuses tourn_id every year, so match on year too:
+                    # otherwise next season would overwrite this season's event.
+                    # Status is only set on new events, because the leaderboard
+                    # update owns it afterwards.
+                    details = {
+                        "name": name,
+                        "tour": tour,
+                        "purse": purse,
+                        "start_date": start_date,
+                        "end_date": end_date,
+                        "week_number": week_number,
+                        "playing_format": event_data.get("format", ""),
+                    }
                     event, created = GolfEvent.objects.update_or_create(
                         tourn_id=tourn_id,
-                        defaults={
-                            "name": name,
-                            "tour": tour,
-                            "year": year,
-                            "purse": purse,
-                            "start_date": start_date,
-                            "end_date": end_date,
-                            "week_number": week_number,
-                            "playing_format": event_data.get("format", ""),
+                        year=year,
+                        defaults=details,
+                        create_defaults={
+                            **details,
                             "status": event_data.get("status", "Scheduled"),
                         },
                     )
