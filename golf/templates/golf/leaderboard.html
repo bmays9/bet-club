@@ -45,8 +45,8 @@
                 <div class="card-body py-2 px-1">
                     <div class="text-muted small">Tournament Winner Pot</div>
                     <div class="fs-5 text-warning fw-bold">&pound;{{ secondary_pot }}</div>
-                    {% if rollover_balance > 0 %}
-                    <div class="text-muted small">incl. &pound;{{ rollover_balance }} rollover</div>
+                    {% if pot_info %}
+                    <div class="text-muted small">incl. &pound;{{ pot_info.pot.balance }} rollover</div>
                     {% endif %}
                 </div>
             </div>
@@ -62,6 +62,8 @@
     </div>
 
 
+
+    {% include "golf/_pot_info.html" %}
 
     <!-- ============================================================
          PLAYER STANDINGS

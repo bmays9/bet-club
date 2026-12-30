@@ -6,6 +6,7 @@ from django.contrib.auth.models import User
 from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from bank.models import BankBalance, BankTransactionBatch
 from groups.models import UserGroup
@@ -13,8 +14,9 @@ from groups.models import UserGroup
 from .management.commands.update_leaderboard import save_leaderboard
 from .models import (
     DraftPick, DraftSlot, EventEntry, GolfEvent, GolfGame, GolfGameEntry,
-    Golfer, GolfTour, GolferScore, RolloverPot,
+    Golfer, GolfPot, GolfTour, GolferScore, RolloverPot,
 )
+from .services.pots import get_open_pots
 from .services.scoring import settle_game
 from .utils import advance_drafts, maybe_update_leaderboard
 
@@ -199,7 +201,7 @@ class GolfGameTests(TestCase):
         self.assertEqual(self.game.status, GolfGame.Status.FINISHED)
         # No entry fees. ann: -15 fines, +45 winner pot
         self.assertEqual(self.balances(), {"ann": 30, "bob": -15, "cat": -15})
-        self.assertEqual(RolloverPot.objects.get(group=self.group).balance, 0)
+        self.assertFalse(GolfPot.objects.exists())
         self.client.force_login(self.players[0])
         page = self.client.get(reverse("golf_history"))
         self.assertEqual(page.context["total_pnl"], 30)
@@ -209,7 +211,7 @@ class GolfGameTests(TestCase):
         out = {str(i): "cut" for i in (3, 4, 5, 8, 9, 10, 13, 14, 15)}
         self.finish(dict(self.totals, **{"20": -30}), out=out)
         self.assertEqual(self.balances(), {"ann": -15, "bob": -15, "cat": -15})
-        self.assertEqual(RolloverPot.objects.get(group=self.group).balance, 45)
+        self.assertEqual(GolfPot.objects.get().balance, 45)
 
     def test_withdrawing_is_fined_only_after_playing_a_shot(self):
         data = leaderboard(4, "Official", self.totals, {"4": "wd", "5": "wd", "9": "dq"})
@@ -244,111 +246,6 @@ class GolfGameTests(TestCase):
         self.assertEqual(ranks, {"ann": 1, "bob": 1, "cat": 3})
         won = {r.user.username: r.main_pot_won for r in self.game.results.all()}
         self.assertEqual(won, {"ann": 15, "bob": 15, "cat": 0})
-
-    def test_secondary_pot_rolls_over_then_is_paid_once(self):
-        # Golfer 20 wins and nobody picked them
-        self.finish(dict(self.totals, **{"20": -30}), out={"15": "cut"})
-        pot = RolloverPot.objects.get(group=self.group)
-        self.assertEqual(pot.balance, 5)
-
-        event = GolfEvent.objects.create(
-            tourn_id="015", name="Next", tour=self.event.tour, year=2026,
-            start_date=THURSDAY, end_date=THURSDAY + timedelta(days=3),
-        )
-        # The note on the game must not be paid on top of the pot itself
-        GolfGame.objects.filter(pk=self.game.pk).update(
-            event=event, status=GolfGame.Status.ACTIVE, rollover_amount=Decimal("5"),
-            include_rollover=True,
-        )
-        before = sum(self.balances().values())
-        self.finish()
-        self.assertEqual(sum(self.balances().values()) - before, 5)
-        pot.refresh_from_db()
-        self.assertEqual(pot.balance, 0)
-
-    def hold_pot(self, amount, include):
-        self.game.include_rollover = include
-        self.game.save()
-        return RolloverPot.objects.create(group=self.group, balance=Decimal(amount))
-
-    def test_held_pot_is_not_paid_out(self):
-        pot = self.hold_pot("45", include=False)
-        # ann picked the winner and takes only this game's 5 fine
-        self.finish(out={"15": "cut"})
-        self.assertEqual(self.balances(), {"ann": 25, "bob": -10, "cat": -15})
-        pot.refresh_from_db()
-        self.assertEqual((pot.balance, pot.last_event), (45, None))
-        self.game.refresh_from_db()
-        self.assertEqual(self.game.rollover_amount, 0)
-
-    def test_held_pot_grows_when_nobody_picks_the_winner(self):
-        pot = self.hold_pot("45", include=False)
-        self.finish(dict(self.totals, **{"20": -30}), out={"15": "cut"})
-        pot.refresh_from_db()
-        self.assertEqual((pot.balance, pot.last_event), (50, self.event))
-
-    def test_included_pot_is_paid_with_the_fines(self):
-        pot = self.hold_pot("45", include=True)
-        self.finish(out={"15": "cut"})
-        self.assertEqual(self.balances(), {"ann": 70, "bob": -10, "cat": -15})
-        pot.refresh_from_db()
-        self.assertEqual(pot.balance, 0)
-        self.assertEqual(self.game.rollover_amount, 45)
-
-    def test_only_creators_can_move_the_pot_and_only_while_open(self):
-        self.hold_pot("45", include=False)
-        GolfGame.objects.update(status=GolfGame.Status.OPEN, created_by=self.players[1])
-        url = reverse("golf_set_rollover", args=[self.game.id])
-
-        def choose(player, value, moment=THURSDAY - timedelta(days=5)):
-            self.client.force_login(player)
-            with self.at(moment):
-                self.client.post(url, {"include": value})
-                page = self.client.get(reverse("golf_game_detail", args=[self.game.id]))
-            self.game.refresh_from_db()
-            return self.game.include_rollover, page
-
-        ann, bob, cat = self.players  # ann made the group, bob made the game
-        included, page = choose(cat, "1")
-        self.assertFalse(included)
-        self.assertNotContains(page, url)
-        self.assertEqual(page.context["secondary_pot"], 0)
-        included, page = choose(bob, "1")
-        self.assertTrue(included)
-        self.assertContains(page, "Hold for a later tournament")
-        self.assertEqual(page.context["secondary_pot"], 45)
-        self.assertFalse(choose(ann, "0")[0])
-        # Too late: the tournament has started, or the draft has
-        self.assertFalse(choose(ann, "1", THURSDAY + timedelta(hours=1))[0])
-        GolfGame.objects.update(status=GolfGame.Status.DRAFTING)
-        self.assertFalse(choose(ann, "1")[0])
-
-    def test_money_list_shows_the_pot_and_balances_add_up(self):
-        self.finish(dict(self.totals, **{"20": -30}), out={"15": "cut", "9": "cut"})
-        self.client.force_login(self.players[0])
-        page = self.client.get(reverse("index"))
-        self.assertEqual(sum(self.balances().values()) + page.context["golf_pot"], 0)
-        self.assertContains(page, "Golf rollover pot")
-        self.assertContains(page, "Held for a later tournament")
-
-        major = GolfEvent.objects.create(
-            tourn_id="016", name="Major", tour=self.event.tour, year=2026,
-            start_date=THURSDAY + timedelta(days=14), end_date=THURSDAY + timedelta(days=17),
-        )
-        GolfGame.objects.create(
-            event=major, group=self.group, created_by=self.players[0], include_rollover=True
-        )
-        with self.at(THURSDAY + timedelta(days=5)):
-            self.assertEqual(
-                self.client.get(reverse("index")).context["golf_pot_game"].event, major
-            )
-        # A game that never drafted is not going to play for it
-        with self.at(THURSDAY + timedelta(days=15)):
-            self.assertIsNone(self.client.get(reverse("index")).context["golf_pot_game"])
-
-    def test_money_list_without_a_pot(self):
-        self.client.force_login(self.players[0])
-        self.assertNotContains(self.client.get(reverse("index")), "Golf rollover pot")
 
     def test_settling_twice_pays_once(self):
         self.finish()
@@ -427,3 +324,278 @@ class GolfGameTests(TestCase):
         self.assertEqual(self.game.event.year, 2026)
         page = self.client.get(reverse("event_entries", args=["014"]))
         self.assertEqual(page.context["event"].year, 2027)
+
+
+class GolfPotTests(TestCase):
+    """Rollover pots across several tournaments. ann made the group."""
+
+    def setUp(self):
+        self.users = {
+            n[0].upper(): User.objects.create_user(n)
+            for n in ("ann", "bob", "cat", "dan", "eve", "fay")
+        }
+        self.group = UserGroup.objects.create(name="G", created_by=self.users["A"])
+        self.group.members.add(*self.users.values())
+        self.tour = GolfTour.objects.create(season_id=2026, tour_id=1, tour_name="PGA")
+        self.count = 0
+
+    def open_game(self, name, days=7):
+        self.count += 1
+        start = timezone.now() + timedelta(days=days)
+        event = GolfEvent.objects.create(
+            tourn_id=str(self.count), name=name, tour=self.tour, year=2026,
+            status="Scheduled", start_date=start, end_date=start + timedelta(days=3),
+        )
+        return GolfGame.objects.create(
+            event=event, group=self.group, created_by=self.users["B"],
+            entry_fee=0, missed_cut_fine=5, scoring_picks=1,
+        )
+
+    def post(self, who, name, *args, **data):
+        self.client.force_login(self.users[who])
+        return self.client.post(reverse(name, args=args), data, follow=True)
+
+    def assign(self, game, pot, who="A"):
+        page = self.post(who, "golf_set_pot", game.id, pot=pot.id if pot else "")
+        game.refresh_from_db()
+        return page
+
+    def play(self, game, fines, winners=""):
+        """fines: player letter -> missed cuts. winners: letters who picked a winner."""
+        number = 0
+
+        def pick(entry, status, position):
+            nonlocal number
+            number += 1
+            golfer = Golfer.objects.create(
+                golfer_id=f"{game.id}-{number}", first_name="Golfer", last_name=str(number)
+            )
+            EventEntry.objects.create(event=game.event, golfer=golfer, status=status)
+            GolferScore.objects.create(
+                event=game.event, golfer=golfer, round=2 if status else 4,
+                score=70, total_score=number, position=position,
+            )
+            if entry:
+                slot = DraftSlot.objects.create(
+                    game=game, game_entry=entry, round_number=number,
+                    pick_number=number, completed=True,
+                )
+                DraftPick.objects.create(
+                    game=game, game_entry=entry, slot=slot, golfer=golfer,
+                    round_number=number,
+                )
+
+        for position, (letter, cuts) in enumerate(fines.items(), 1):
+            entry = GolfGameEntry.objects.create(
+                game=game, user=self.users[letter], draft_position=position
+            )
+            pick(entry, "", "1" if letter in winners else "9")
+            for _ in range(cuts):
+                pick(entry, "cut", "CUT")
+        if not winners:
+            pick(None, "", "1")
+        event = game.event
+        event.start_date = timezone.now() - timedelta(days=4)
+        event.end_date = timezone.now() - timedelta(days=1)
+        event.status, event.current_round = "Official", 4
+        event.save()
+        GolfGame.objects.filter(pk=game.pk).update(status=GolfGame.Status.ACTIVE)
+        self.assertTrue(settle_game(game))
+        self.check_books()
+
+    def balances(self):
+        return {
+            letter: int(b.balance) for letter, u in self.users.items()
+            for b in BankBalance.objects.filter(user=u, group=self.group)
+        }
+
+    def check_books(self):
+        """Every pound missing from the balances is in an open pot."""
+        pots = sum(p.balance for p in GolfPot.objects.filter(status="open"))
+        self.assertEqual(sum(b.balance for b in BankBalance.objects.all()) + pots, 0)
+        for pot in GolfPot.objects.all():
+            paid = sum(c.amount for c in pot.contributions.all())
+            self.assertEqual(paid + pot.unrecorded, pot.balance)
+
+    def can_win(self, pot):
+        return "".join(sorted(
+            c.user.username[0].upper() for c in pot.contributions.all()
+        ))
+
+    def two_pots(self):
+        self.play(self.open_game("Major 1"), {"A": 2, "B": 1, "C": 1})
+        self.play(self.open_game("Minor 1"), {"C": 2, "D": 2, "E": 2, "F": 2})
+        return GolfPot.objects.order_by("id")
+
+    def test_barrys_five_tournament_example(self):
+        pot1, pot2 = self.two_pots()
+        self.assertEqual((pot1.balance, self.can_win(pot1)), (20, "ABC"))
+        self.assertEqual((pot2.balance, self.can_win(pot2)), (40, "CDEF"))
+
+        # 3: B wins but is new to pot 2, so gets only this week's fines
+        game = self.open_game("Minor 2")
+        self.assign(game, pot2)
+        before = self.balances()["B"]
+        self.play(game, {"B": 0, "C": 1, "D": 1, "E": 1}, winners="B")
+        self.assertEqual(self.balances()["B"] - before, 15)
+        pot2.refresh_from_db()
+        self.assertEqual((pot2.balance, pot2.status), (40, "open"))
+        self.assertEqual(set(self.can_win(pot2)), set("BCDEF"))
+        result = game.results.get(user=self.users["B"])
+        self.assertEqual(result.secondary_pot_won, 15)
+
+        # 4: F sat out tournament 3 but can still win everything
+        game = self.open_game("Minor 3")
+        self.assign(game, pot2)
+        before = self.balances()["F"]
+        self.play(game, dict.fromkeys("ABCDEF", 1), winners="F")
+        self.assertEqual(self.balances()["F"] - before, 40 + 30 - 5)
+        pot2.refresh_from_db()
+        self.assertEqual((pot2.status, pot2.balance), ("won", 40))
+        self.assertEqual(pot2.outcome, "Won by fay at Minor 3 (2026)")
+        self.assertEqual(
+            game.results.get(user=self.users["F"]).secondary_pot_won, 70
+        )
+
+        # 5: pot 1 is untouched, and D can't win it but A can
+        pot1.refresh_from_db()
+        self.assertEqual((pot1.status, pot1.balance), ("open", 20))
+        game = self.open_game("Major 2")
+        self.assign(game, pot1)
+        self.play(game, {"A": 0, "D": 1}, winners="A")
+        pot1.refresh_from_db()
+        self.assertEqual(pot1.status, "won")
+
+    def test_unwon_fines_join_the_pot_and_everyone_can_win_it_next(self):
+        pot1, pot2 = self.two_pots()
+        game = self.open_game("Major 2")
+        self.assign(game, pot1)
+        self.play(game, {"A": 1, "D": 0})
+        pot1.refresh_from_db()
+        self.assertEqual(pot1.balance, 25)
+        self.assertEqual(set(self.can_win(pot1)), set("ABCD"))
+        self.assertEqual(GolfPot.objects.count(), 2)
+
+    def test_no_pot_when_there_are_no_fines(self):
+        self.play(self.open_game("Quiet"), {"A": 0, "B": 0})
+        self.assertFalse(GolfPot.objects.exists())
+
+    def test_tied_winners_share_fines_but_only_past_players_share_the_pot(self):
+        pot1, _ = self.two_pots()
+        game = self.open_game("Major 2")
+        self.assign(game, pot1)
+        before = self.balances()
+        self.play(game, {"A": 0, "D": 0, "E": 2}, winners="AD")
+        after = self.balances()
+        self.assertEqual((after["A"] - before["A"], after["D"] - before["D"]), (25, 5))
+
+    def test_only_the_group_creator_chooses_and_only_before_the_draft(self):
+        pot1, _ = self.two_pots()
+        game = self.open_game("Major 2")
+        self.assertContains(self.assign(game, pot1, who="B"), "Only the group")
+        self.assertIsNone(game.pot)
+        self.assertContains(self.assign(game, pot1), "now plays for the Major 1 (2026) pot")
+        self.assertEqual(game.pot, pot1)
+        self.assign(game, None)
+        self.assertIsNone(game.pot)
+        GolfGame.objects.filter(pk=game.pk).update(status="drafting")
+        self.assign(game, pot1)
+        self.assertIsNone(game.pot)
+
+    def test_a_pot_is_in_one_unfinished_tournament_at_a_time(self):
+        pot1, _ = self.two_pots()
+        first, second = self.open_game("Major 2"), self.open_game("Major 3", days=14)
+        self.assign(first, pot1)
+        self.assertContains(self.assign(second, pot1), "is already in Major 2")
+        self.assertIsNone(second.pot)
+        # Major 2 starts without a draft, so it can't play for the pot any more
+        GolfEvent.objects.filter(pk=first.event_id).update(start_date=timezone.now())
+        self.assign(second, pot1)
+        first.refresh_from_db()
+        self.assertEqual((first.pot, second.pot), (None, pot1))
+
+    def test_pot_from_another_group_is_refused(self):
+        pot1, _ = self.two_pots()
+        other = UserGroup.objects.create(name="Other", created_by=self.users["A"])
+        GolfPot.objects.filter(pk=pot1.pk).update(group=other)
+        game = self.open_game("Major 2")
+        self.assertContains(self.assign(game, pot1), "no longer open")
+        self.assertIsNone(game.pot)
+
+    def test_refund_gives_back_what_each_player_paid(self):
+        pot1, _ = self.two_pots()
+        game = self.open_game("Major 2")
+        self.assign(game, pot1)
+        self.assertContains(self.post("A", "golf_refund_pot", pot1.id), "can&#x27;t be refunded now")
+        self.assign(game, None)
+        self.assertContains(self.post("B", "golf_refund_pot", pot1.id), "Only the group")
+        before = self.balances()
+        page = self.post("A", "golf_refund_pot", pot1.id)
+        self.assertContains(page, "Refunded by ann")
+        after = self.balances()
+        self.assertEqual({k: after[k] - before[k] for k in "ABC"}, {"A": 10, "B": 5, "C": 5})
+        self.check_books()
+        # The payout message must not say the refund was a win
+        home = self.client.get(reverse("index"))
+        self.assertContains(home, "Golf Pot Refund - Major 1 (2026) pot")
+        self.assertNotContains(home, "🏆")
+        # A second click pays nothing
+        self.post("A", "golf_refund_pot", pot1.id)
+        self.assertEqual(self.balances(), after)
+
+    def test_old_pot_is_carried_over_once_and_needs_contributors(self):
+        old = RolloverPot.objects.create(group=self.group, balance=Decimal("45"))
+        self.assertEqual([p.balance for p in get_open_pots(self.group)], [45])
+        pot = get_open_pots(self.group)[0]
+        self.assertEqual(GolfPot.objects.count(), 1)
+        old.refresh_from_db()
+        self.assertEqual(old.balance, 0)
+
+        game = self.open_game("Major")
+        self.assertContains(self.assign(game, pot), "Record who paid")
+        self.assertContains(self.post("A", "golf_refund_pot", pot.id), "Record who paid")
+        a, b, c = (f"amount_{self.users[x].id}" for x in "ABC")
+        page = self.post("A", "golf_record_pot", pot.id, **{a: "30", b: "10"})
+        self.assertContains(page, "add up to £40.00")
+        self.assertFalse(pot.contributions.exists())
+        for bad in ("-5", "x", "NaN", "1.234"):
+            page = self.post("A", "golf_record_pot", pot.id, **{a: bad})
+            self.assertContains(page, "valid amount for ann")
+        self.assertContains(
+            self.post("B", "golf_record_pot", pot.id, **{a: "45"}), "Only the group"
+        )
+        self.post("A", "golf_record_pot", pot.id, **{a: "30", b: "15", c: "0"})
+        self.assertEqual(self.can_win(pot), "ABC")
+        self.assign(game, pot)
+        self.assertEqual(game.pot, pot)
+
+    def test_pages_say_what_each_player_can_win(self):
+        pot1, pot2 = self.two_pots()
+        game = self.open_game("Major 2")
+        self.assign(game, pot1)
+        for letter in "AD":
+            GolfGameEntry.objects.create(game=game, user=self.users[letter])
+        url = reverse("golf_game_detail", args=[game.id])
+        self.client.force_login(self.users["D"])
+        page = self.client.get(url)
+        self.assertContains(page, "first tournament with this pot")
+        self.assertEqual(page.context["secondary_pot"], 20)
+        info = page.context["pot_info"]
+        self.assertEqual([u.username for u in info["can_win"]], ["ann"])
+        self.assertEqual([u.username for u in info["fines_only"]], ["dan"])
+        self.assertNotContains(page, "pot-select")
+        GolfGame.objects.filter(pk=game.pk).update(status="active")
+        self.assertContains(self.client.get(url, follow=True), "Fines only this time")
+
+        home = self.client.get(reverse("index"))
+        self.assertEqual([p.balance for p in home.context["golf_pots"]], [20, 40])
+        self.assertContains(home, "Up for grabs in")
+        pots = self.client.get(reverse("golf_pots"))
+        self.assertContains(pots, "Major 1 (2026) pot")
+        self.assertNotContains(pots, "Close and refund")
+        outsider = User.objects.create_user("zed")
+        self.client.force_login(outsider)
+        self.assertEqual(
+            self.client.get(reverse("golf_pots"), {"group": self.group.id}).status_code, 404
+        )
+        self.assertEqual(self.client.get(reverse("golf_pots")).status_code, 200)

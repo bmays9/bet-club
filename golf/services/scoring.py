@@ -7,17 +7,17 @@ Scoring and settlement logic:
   - process_active_games()   -- runs the two steps above for a list of games
 """
 
-from datetime import timedelta
 from decimal import Decimal, ROUND_DOWN
 
 from django.db import transaction
-from django.db.models import Q
-from django.utils import timezone
 
 from golf.models import (
-    GolfGame, DraftPick, GolferScore, EventEntry, RolloverPot, GolfGameResult,
+    GolfGame, DraftPick, GolferScore, EventEntry, GolfPot, GolfGameResult,
 )
 from bank.services import apply_batch
+from golf.services.pots import (
+    get_eligible_ids, lock_pot_for_settlement, update_pot_after_game,
+)
 
 
 CUT_ROUND = 2  # cut determined after round 2
@@ -152,41 +152,13 @@ def build_standings(game):
     return rows
 
 
-def get_rollover_balance(group):
-    """Winner pot money the group has carried over and nobody has won yet."""
-    pot = RolloverPot.objects.filter(group=group).first()
-    return pot.balance if pot else Decimal("0.00")
-
-
-def get_rollover_game(group):
-    """The unfinished game that will play for the rollover pot first, or None."""
-    from golf.utils import GIVE_UP_AFTER_DAYS
-
-    now = timezone.now()
-    return (
-        GolfGame.objects
-        .filter(group=group, include_rollover=True)
-        # Leave out games that can no longer settle: never drafted before the
-        # start, or still unfinished long after the end
-        .filter(
-            Q(status=GolfGame.Status.OPEN, event__start_date__gt=now)
-            | Q(
-                status__in=[GolfGame.Status.DRAFTING, GolfGame.Status.ACTIVE],
-                event__end_date__gte=now - timedelta(days=GIVE_UP_AFTER_DAYS),
-            )
-        )
-        .select_related("event")
-        .order_by("event__end_date", "id")
-        .first()
-    )
-
-
 def get_secondary_pot(game, fines):
-    """This game's fines, plus the group's rollover pot if this game includes it."""
+    """This game's fines, plus the rollover pot it is playing for."""
     if game.status == GolfGame.Status.FINISHED:
         won = sum(r.secondary_pot_won for r in game.results.all())
         return won or fines
-    return fines + (get_rollover_balance(game.group) if game.include_rollover else 0)
+    pot = game.pot
+    return fines + (pot.balance if pot and pot.status == GolfPot.Status.OPEN else 0)
 
 
 # ---------------------------------------------
@@ -261,9 +233,9 @@ def settle_game(game):
        player is eliminated.
     3. Tournament winner pot (secondary_pot in the code) -> whoever picked the
        tournament winner, even if they are eliminated from the main pot.
-       It rolls over only if nobody picked the winner. The group's rollover
-       pot is part of it only if the game includes it (include_rollover);
-       otherwise that money stays put for a later tournament.
+       If nobody picked the winner, the fines become a rollover pot, or join
+       the one this game was playing for. A winner also takes that rollover
+       pot if they had already entered a tournament with it (services/pots.py).
     4. GolfGameResult rows (used for the next draft order), then FINISHED.
     """
     # Lock the row: the live site can run more than one updater at once
@@ -319,12 +291,10 @@ def settle_game(game):
             )
 
     # -- 3. Tournament winner pot ----------------------------------------------
-    # The group's RolloverPot is the only record of rolled-over money.
-    # game.rollover_amount only notes how much of it was in play here.
-    rollover, _ = RolloverPot.objects.select_for_update().get_or_create(group=game.group)
-    in_play = rollover.balance if game.include_rollover else Decimal("0.00")
-    held_back = rollover.balance - in_play
-    secondary_pot = sum(r["fines"] for r in rows) + in_play
+    fines_by_user = {r["entry"].user: r["fines"] for r in rows}
+    fines = sum(fines_by_user.values())
+    pot = lock_pot_for_settlement(game)
+    in_play = pot.balance if pot else Decimal("0.00")
 
     winning_picks = list(
         DraftPick.objects.filter(game=game, is_tournament_winner=True)
@@ -332,24 +302,28 @@ def settle_game(game):
     )
     secondary_winners = list({p.game_entry.user for p in winning_picks})
 
-    if secondary_winners and secondary_pot > 0:
-        names = ", ".join(p.golfer.full_name for p in winning_picks)
+    eligible = get_eligible_ids(pot) if pot else set()
+    pot_winners = [u for u in secondary_winners if u.id in eligible]
+    names = ", ".join(p.golfer.full_name for p in winning_picks)
+
+    if secondary_winners and fines > 0:
         apply_batch(
             group=game.group,
             winners=secondary_winners,
-            prize_pool=secondary_pot,
+            prize_pool=fines,
             description=(
                 f"Golf Tournament Winner Pot - {game.event.name} "
                 f"(picked {names})"
             ),
         )
-        new_balance = held_back
-    else:
-        new_balance = held_back + secondary_pot
-    if new_balance != rollover.balance:
-        rollover.balance = new_balance
-        rollover.last_event = game.event
-        rollover.save()
+    if pot_winners:
+        apply_batch(
+            group=game.group,
+            winners=pot_winners,
+            prize_pool=in_play,
+            description=f"Golf Rollover Pot - {pot.name}, won at {game.event.name}",
+        )
+    update_pot_after_game(game, pot, fines_by_user, bool(secondary_winners), pot_winners)
 
     # -- 4. Results, then finished -------------------------------------
     def share(pot, users, user):
@@ -366,7 +340,10 @@ def settle_game(game):
                 "final_rank": entry.final_rank,
                 "final_score": entry.final_score,
                 "main_pot_won": share(main_pot, winners, entry.user),
-                "secondary_pot_won": share(secondary_pot, secondary_winners, entry.user),
+                "secondary_pot_won": (
+                    share(fines, secondary_winners, entry.user)
+                    + share(in_play, pot_winners, entry.user)
+                ),
                 "fines_paid": row["fines"],
             },
         )

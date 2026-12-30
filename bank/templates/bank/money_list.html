@@ -134,23 +134,24 @@
                 </tr>
                 {% endfor %}
             </tbody>
-            {% if golf_pot > 0 %}
+            {% if golf_pots %}
             <tfoot>
+                {% for pot in golf_pots %}
                 <tr class="table-warning">
-                    <td></td>
+                    <td>⛳</td>
                     <td>
-                        <strong>Golf rollover pot</strong>
+                        <a href="{% url 'golf_pots' %}?group={{ selected_group.id }}" class="fw-bold">{{ pot.name }}</a>
                         <div class="text-muted small">
-                            Missed cut fines nobody has won yet.
-                            {% if golf_pot_game %}
-                            Included in <a href="{% url 'golf_game_detail' golf_pot_game.id %}">{{ golf_pot_game.event.name }}</a>.
+                            {% if pot.current_game %}
+                            Up for grabs in <a href="{% url 'golf_game_detail' pot.current_game.id %}">{{ pot.current_game.event.name }}</a>
                             {% else %}
-                            Held for a later tournament.
+                            Golf fines held for a later tournament
                             {% endif %}
                         </div>
                     </td>
-                    <td class="text-end fw-bold text-nowrap">{{ golf_pot|gbp }}</td>
+                    <td class="text-end fw-bold text-nowrap">{{ pot.balance|gbp }}</td>
                 </tr>
+                {% endfor %}
             </tfoot>
             {% endif %}
         </table>

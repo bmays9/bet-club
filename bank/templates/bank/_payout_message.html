@@ -3,7 +3,7 @@
     <strong>{{ msg.batch.description }}</strong>
     <span class="text-muted text-nowrap ms-2">{{ msg.created_at|date:"M d, H:i" }}</span>
 </div>
-{% if not summary.is_cash %}
+{% if not summary.is_transfer %}
 {% if summary.wins %}
 <div>
     🏆
@@ -46,9 +46,9 @@
             </thead>
             <tbody>
                 {% for row in column %}
-                <tr class="{% if row.is_viewer %}payout-you{% elif row.won and not summary.is_cash %}payout-won{% endif %}">
+                <tr class="{% if row.is_viewer %}payout-you{% elif row.won and not summary.is_transfer %}payout-won{% endif %}">
                     <td>
-                        {% if row.won and not summary.is_cash %}🏆{% endif %}
+                        {% if row.won and not summary.is_transfer %}🏆{% endif %}
                         {{ row.user.username }}
                         {% if row.is_viewer %}<span class="badge bg-primary">You</span>{% endif %}
                     </td>

@@ -158,10 +158,14 @@ class GolfGame(models.Model):
 
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.OPEN)
 
-    # Whether the group's rollover pot can be won in this game. Off means the pot
-    # is held for a later tournament. Chosen while the game is open for entries.
-    # db_default lets code that doesn't know this field keep creating games.
-    include_rollover = models.BooleanField(default=False, db_default=False)
+    # The rollover pot this game plays for, if any. Chosen by the group's
+    # creator while the game is open for entries.
+    pot = models.ForeignKey(
+        "GolfPot", on_delete=models.SET_NULL, null=True, blank=True, related_name="games"
+    )
+
+    # Not used: replaced by `pot`. Kept so no live column is dropped.
+    include_rollover = models.BooleanField(default=False, db_default=False, editable=False)
 
     # How much rollover was in the winner pot when this game was settled
     rollover_amount = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("0.00"))
@@ -295,13 +299,75 @@ class DraftPick(models.Model):
 
 
 # ---------------------------------------------
-# Rollover pot tracking
+# Rollover pots
+# ---------------------------------------------
+
+class GolfPot(models.Model):
+    """
+    Missed cut fines nobody has won yet. A group can have several at once.
+    The rules are in golf/services/pots.py.
+    """
+    class Status(models.TextChoices):
+        OPEN = "open", "Open"
+        WON = "won", "Won"
+        REFUNDED = "refunded", "Refunded"
+
+    group = models.ForeignKey(UserGroup, on_delete=models.CASCADE, related_name="golf_pots")
+    # The tournament that started the pot
+    source_event = models.ForeignKey(
+        GolfEvent, null=True, blank=True, on_delete=models.SET_NULL, related_name="pots_started"
+    )
+    # Kept at its final amount once the pot is won or refunded
+    balance = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("0.00"))
+    # The part of the balance with no contributors recorded. Only for pots
+    # carried over from RolloverPot, until the group's creator fills them in.
+    unrecorded = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("0.00"))
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.OPEN)
+    outcome = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f"{self.group.name} - {self.name}: GBP{self.balance}"
+
+    @property
+    def name(self):
+        return f"{self.source_event} pot" if self.source_event else "Earlier golf pot"
+
+    @property
+    def is_open(self):
+        return self.status == self.Status.OPEN
+
+
+class GolfPotContribution(models.Model):
+    """
+    One player's entry in one tournament that involved a pot, and what they paid
+    into the pot there (0 if nothing). Having any row means they can win the pot.
+    """
+    pot = models.ForeignKey(GolfPot, on_delete=models.CASCADE, related_name="contributions")
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="golf_pot_contributions")
+    # Null for amounts recorded by hand on a carried-over pot
+    game = models.ForeignKey(
+        GolfGame, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="pot_contributions"
+    )
+    amount = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("0.00"))
+
+    class Meta:
+        unique_together = ("pot", "user", "game")
+
+    def __str__(self):
+        return f"{self.user.username} paid GBP{self.amount} into {self.pot.name}"
+
+
+# ---------------------------------------------
+# Old single rollover pot
 # ---------------------------------------------
 
 class RolloverPot(models.Model):
     """
-    Tracks the tournament winner pot balance per group across events.
-    Created/updated when fines are collected or pot is won/rolled.
+    The old single pot per group, replaced by GolfPot. Any balance left here is
+    moved into a GolfPot the next time the group's pots are shown.
     """
     group = models.OneToOneField(UserGroup, on_delete=models.CASCADE, related_name="golf_rollover")
     balance = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("0.00"))

@@ -5,7 +5,10 @@
 <div class="container mt-4">
     <div class="d-flex justify-content-between align-items-center mb-2">
         <h2>Golf Events</h2>
-        <a href="{% url 'golf_history' %}" class="btn btn-outline-secondary btn-sm">Game History</a>
+        <div class="d-flex gap-2">
+            <a href="{% url 'golf_pots' %}" class="btn btn-outline-secondary btn-sm">Golf Pots</a>
+            <a href="{% url 'golf_history' %}" class="btn btn-outline-secondary btn-sm">Game History</a>
+        </div>
     </div>
 
 
