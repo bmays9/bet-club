@@ -146,7 +146,8 @@ class GolfGameAdmin(SummernoteModelAdmin):
     list_display = (
         "event", "group", "status", "pick_method",
         "entry_fee", "missed_cut_fine", "player_count",
-        "picks_per_player", "scoring_picks", "rollover_amount", "created_by"
+        "picks_per_player", "scoring_picks", "include_rollover", "rollover_amount",
+        "created_by"
     )
     list_filter = ("status", "pick_method", "group", "event__tour")
     search_fields = ("event__name", "group__name")

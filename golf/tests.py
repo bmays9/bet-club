@@ -255,15 +255,100 @@ class GolfGameTests(TestCase):
             tourn_id="015", name="Next", tour=self.event.tour, year=2026,
             start_date=THURSDAY, end_date=THURSDAY + timedelta(days=3),
         )
-        # The copy on the game must not be paid on top of the pot itself
+        # The note on the game must not be paid on top of the pot itself
         GolfGame.objects.filter(pk=self.game.pk).update(
-            event=event, status=GolfGame.Status.ACTIVE, rollover_amount=Decimal("5")
+            event=event, status=GolfGame.Status.ACTIVE, rollover_amount=Decimal("5"),
+            include_rollover=True,
         )
         before = sum(self.balances().values())
         self.finish()
         self.assertEqual(sum(self.balances().values()) - before, 5)
         pot.refresh_from_db()
         self.assertEqual(pot.balance, 0)
+
+    def hold_pot(self, amount, include):
+        self.game.include_rollover = include
+        self.game.save()
+        return RolloverPot.objects.create(group=self.group, balance=Decimal(amount))
+
+    def test_held_pot_is_not_paid_out(self):
+        pot = self.hold_pot("45", include=False)
+        # ann picked the winner and takes only this game's 5 fine
+        self.finish(out={"15": "cut"})
+        self.assertEqual(self.balances(), {"ann": 25, "bob": -10, "cat": -15})
+        pot.refresh_from_db()
+        self.assertEqual((pot.balance, pot.last_event), (45, None))
+        self.game.refresh_from_db()
+        self.assertEqual(self.game.rollover_amount, 0)
+
+    def test_held_pot_grows_when_nobody_picks_the_winner(self):
+        pot = self.hold_pot("45", include=False)
+        self.finish(dict(self.totals, **{"20": -30}), out={"15": "cut"})
+        pot.refresh_from_db()
+        self.assertEqual((pot.balance, pot.last_event), (50, self.event))
+
+    def test_included_pot_is_paid_with_the_fines(self):
+        pot = self.hold_pot("45", include=True)
+        self.finish(out={"15": "cut"})
+        self.assertEqual(self.balances(), {"ann": 70, "bob": -10, "cat": -15})
+        pot.refresh_from_db()
+        self.assertEqual(pot.balance, 0)
+        self.assertEqual(self.game.rollover_amount, 45)
+
+    def test_only_creators_can_move_the_pot_and_only_while_open(self):
+        self.hold_pot("45", include=False)
+        GolfGame.objects.update(status=GolfGame.Status.OPEN, created_by=self.players[1])
+        url = reverse("golf_set_rollover", args=[self.game.id])
+
+        def choose(player, value, moment=THURSDAY - timedelta(days=5)):
+            self.client.force_login(player)
+            with self.at(moment):
+                self.client.post(url, {"include": value})
+                page = self.client.get(reverse("golf_game_detail", args=[self.game.id]))
+            self.game.refresh_from_db()
+            return self.game.include_rollover, page
+
+        ann, bob, cat = self.players  # ann made the group, bob made the game
+        included, page = choose(cat, "1")
+        self.assertFalse(included)
+        self.assertNotContains(page, url)
+        self.assertEqual(page.context["secondary_pot"], 0)
+        included, page = choose(bob, "1")
+        self.assertTrue(included)
+        self.assertContains(page, "Hold for a later tournament")
+        self.assertEqual(page.context["secondary_pot"], 45)
+        self.assertFalse(choose(ann, "0")[0])
+        # Too late: the tournament has started, or the draft has
+        self.assertFalse(choose(ann, "1", THURSDAY + timedelta(hours=1))[0])
+        GolfGame.objects.update(status=GolfGame.Status.DRAFTING)
+        self.assertFalse(choose(ann, "1")[0])
+
+    def test_money_list_shows_the_pot_and_balances_add_up(self):
+        self.finish(dict(self.totals, **{"20": -30}), out={"15": "cut", "9": "cut"})
+        self.client.force_login(self.players[0])
+        page = self.client.get(reverse("index"))
+        self.assertEqual(sum(self.balances().values()) + page.context["golf_pot"], 0)
+        self.assertContains(page, "Golf rollover pot")
+        self.assertContains(page, "Held for a later tournament")
+
+        major = GolfEvent.objects.create(
+            tourn_id="016", name="Major", tour=self.event.tour, year=2026,
+            start_date=THURSDAY + timedelta(days=14), end_date=THURSDAY + timedelta(days=17),
+        )
+        GolfGame.objects.create(
+            event=major, group=self.group, created_by=self.players[0], include_rollover=True
+        )
+        with self.at(THURSDAY + timedelta(days=5)):
+            self.assertEqual(
+                self.client.get(reverse("index")).context["golf_pot_game"].event, major
+            )
+        # A game that never drafted is not going to play for it
+        with self.at(THURSDAY + timedelta(days=15)):
+            self.assertIsNone(self.client.get(reverse("index")).context["golf_pot_game"])
+
+    def test_money_list_without_a_pot(self):
+        self.client.force_login(self.players[0])
+        self.assertNotContains(self.client.get(reverse("index")), "Golf rollover pot")
 
     def test_settling_twice_pays_once(self):
         self.finish()

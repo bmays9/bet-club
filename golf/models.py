@@ -158,7 +158,12 @@ class GolfGame(models.Model):
 
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.OPEN)
 
-    # Rollover pot from previous event (tournament winner pot carried forward)
+    # Whether the group's rollover pot can be won in this game. Off means the pot
+    # is held for a later tournament. Chosen while the game is open for entries.
+    # db_default lets code that doesn't know this field keep creating games.
+    include_rollover = models.BooleanField(default=False, db_default=False)
+
+    # How much rollover was in the winner pot when this game was settled
     rollover_amount = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("0.00"))
 
     created_at = models.DateTimeField(auto_now_add=True)

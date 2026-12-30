@@ -9,14 +9,16 @@ from datetime import date, timedelta
 
 from golf.models import (
     GolfEvent, EventEntry, GolferScore, UserOrder,
-    GolfGame, GolfGameEntry, DraftSlot, DraftPick, RolloverPot,
+    GolfGame, GolfGameEntry, DraftSlot, DraftPick,
     GolfGameResult,
 )
 from golf.forms import CreateGolfGameForm
 from golf.services.draft import (
     submit_pick, get_available_golfers, get_best_available_for_player
 )
-from golf.services.scoring import build_standings, get_secondary_pot
+from golf.services.scoring import (
+    build_standings, get_rollover_balance, get_rollover_game, get_secondary_pot,
+)
 from golf.utils import maybe_fetch_golf_events
 
 
@@ -207,6 +209,41 @@ def join_golf_game(request, game_id):
 
 
 # ---------------------------------------------
+# Choose whether a game plays for the rollover pot
+# ---------------------------------------------
+
+def can_set_rollover(user, game):
+    """The game's creator or the group's creator, while entries are open."""
+    return (
+        user.id in (game.created_by_id, game.group.created_by_id)
+        and game.status == GolfGame.Status.OPEN
+        and timezone.now() < game.event.start_date
+    )
+
+
+@login_required
+def set_rollover(request, game_id):
+    game = get_object_or_404(GolfGame, id=game_id)
+    if request.method == "POST":
+        include = request.POST.get("include") == "1"
+        # The status filter stops a change landing just after the draft starts
+        changed = can_set_rollover(request.user, game) and GolfGame.objects.filter(
+            id=game.id, status=GolfGame.Status.OPEN
+        ).update(include_rollover=include)
+        if not changed:
+            messages.error(
+                request,
+                "The rollover pot can only be changed by the game or group creator, "
+                "while the game is open for entries."
+            )
+        elif include:
+            messages.success(request, f"The rollover pot is now included in {game.event.name}.")
+        else:
+            messages.success(request, "The rollover pot is now held for a later tournament.")
+    return redirect("golf_game_detail", game_id=game.id)
+
+
+# ---------------------------------------------
 # Game detail page
 # ---------------------------------------------
 
@@ -266,12 +303,10 @@ def golf_game_detail(request, game_id):
     else:
         next_timed = None
 
-    # Rollover pot for this group
-    rollover = RolloverPot.objects.filter(group=game.group).first()
-
-    # Tournament winner pot = fines collected so far + rollover
-    total_fines = sum(e.total_fines for e in entries)
-    secondary_pot = total_fines + (rollover.balance if rollover else 0)
+    # Tournament winner pot = fines collected so far + rollover if included
+    rollover_balance = get_rollover_balance(game.group)
+    rollover_game = get_rollover_game(game.group)
+    secondary_pot = get_secondary_pot(game, sum(e.total_fines for e in entries))
 
     # Group members who haven't joined yet
     joined_user_ids = set(entries.values_list("user_id", flat=True))
@@ -373,7 +408,10 @@ def golf_game_detail(request, game_id):
         "picked_by": picked_by,
         "main_pot": game.total_main_pot,
         "secondary_pot": secondary_pot,
-        "rollover_amount": rollover.balance if rollover else 0,
+        "rollover_balance": rollover_balance,
+        "can_set_rollover": can_set_rollover(request.user, game),
+        # Another tournament that could win the pot before this one gets it
+        "rollover_first_game": rollover_game if rollover_game != game else None,
         "now": now(),
     }
     return render(request, "golf/game_detail.html", context)
@@ -612,6 +650,11 @@ def leaderboard_view(request, game_id):
         "all_picked_ids": all_picked_ids,
         "main_pot": game.total_main_pot,
         "secondary_pot": get_secondary_pot(game, sum(r["fines"] for r in player_rows)),
+        "rollover_balance": (
+            get_rollover_balance(game.group)
+            if game.include_rollover and game.status != GolfGame.Status.FINISHED
+            else 0
+        ),
         "scoring_picks": game.scoring_picks,
     })
 

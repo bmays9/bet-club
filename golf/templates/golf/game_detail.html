@@ -27,6 +27,10 @@
         </div>
     </div>
 
+    {% for msg in messages %}
+    <div class="alert alert-{% if msg.tags == 'error' %}danger{% else %}{{ msg.tags }}{% endif %}">{{ msg }}</div>
+    {% endfor %}
+
     <!-- Pot summary -->
     <div class="row mb-4">
         <div class="col-md-4">
@@ -45,7 +49,7 @@
                     <div class="fs-4 text-warning fw-bold">&pound;{{ secondary_pot }}</div>
                     <div class="text-muted small">
                         Missed cut fines (&pound;{{ game.missed_cut_fine }} each)
-                        {% if rollover_amount > 0 %}+ &pound;{{ rollover_amount }} rollover{% endif %}
+                        {% if game.include_rollover and rollover_balance > 0 %}+ &pound;{{ rollover_balance }} rollover{% endif %}
                     </div>
                 </div>
             </div>
@@ -74,6 +78,46 @@
             </div>
         </div>
     </div>
+
+    <!-- Rollover pot: does it apply to this tournament? -->
+    {% if rollover_balance > 0 %}
+    <div class="card border-warning mb-4">
+        <div class="card-body py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+                <strong>Rollover pot: &pound;{{ rollover_balance }}</strong>
+                {% if game.include_rollover %}
+                <span class="badge bg-success ms-1">Included in this tournament</span>
+                <div class="text-muted small">
+                    Whoever picks the tournament winner wins it with this game's fines.
+                    {% if rollover_first_game %}
+                    {{ rollover_first_game.event.name }} plays for it first, so it is only
+                    available here if nobody wins it there.
+                    {% endif %}
+                </div>
+                {% else %}
+                <span class="badge bg-secondary ms-1">Not in this tournament</span>
+                <div class="text-muted small">
+                    {% if rollover_first_game %}
+                    It is included in {{ rollover_first_game.event.name }}.
+                    {% else %}
+                    It is being held for a later tournament.
+                    {% endif %}
+                </div>
+                {% endif %}
+            </div>
+            {% if can_set_rollover %}
+            <form method="post" action="{% url 'golf_set_rollover' game.id %}">
+                {% csrf_token %}
+                {% if game.include_rollover %}
+                <button type="submit" name="include" value="0" class="btn btn-sm btn-outline-secondary">Hold for a later tournament</button>
+                {% else %}
+                <button type="submit" name="include" value="1" class="btn btn-sm btn-warning">Include in this tournament</button>
+                {% endif %}
+            </form>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
 
     <!-- ============================================================
          OPEN: show entrants and draft info

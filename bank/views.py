@@ -9,6 +9,7 @@ from .models import (
     BankBalance, BankTransaction, BankTransactionBatch,
     BankMessage, RealMoneyPayment,
 )
+from golf.services.scoring import get_rollover_balance, get_rollover_game
 from .services import CASH_SETTLEMENT_PREFIX, apply_batch, summarise_batch
 from player_messages.utils import create_message
 
@@ -106,6 +107,8 @@ def money_list(request):
     bank_messages = []
     my_pnl = {}
     my_balance = None
+    golf_pot = Decimal("0.00")
+    golf_pot_game = None
     pending_incoming = []
     pending_outgoing = []
 
@@ -121,6 +124,11 @@ def money_list(request):
 
         # Current user's balance
         my_balance = balances.filter(user=user).first()
+
+        # Fines paid into the golf rollover pot that nobody has won yet
+        golf_pot = get_rollover_balance(selected_group)
+        if golf_pot:
+            golf_pot_game = get_rollover_game(selected_group)
 
         # Player messages for this group
         from player_messages.models import PlayerMessage
@@ -169,6 +177,8 @@ def money_list(request):
         "selected_group": selected_group,
         "balances": balances,
         "my_balance": my_balance,
+        "golf_pot": golf_pot,
+        "golf_pot_game": golf_pot_game,
         "player_messages": player_messages_list,
         "bank_messages": bank_messages,
         "my_pnl": my_pnl,
