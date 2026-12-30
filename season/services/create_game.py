@@ -76,14 +76,17 @@ def create_season_game(
                         points=hcp.points,
                     )
 
-    # Use defaults or overrides
-    tw_best = teams_to_win_best or TEAMS_TO_WIN_BEST
-    tw_worst = teams_to_win_worst or TEAMS_TO_WIN_WORST
-    tl_best = teams_to_lose_best or TEAMS_TO_LOSE_BEST
-    tl_worst = teams_to_lose_worst or TEAMS_TO_LOSE_WORST
-    lw_per_player = league_winner_per_player or LEAGUE_WINNER_PER_PLAYER
-    m_per_player = monthly_per_player or MONTHLY_PER_PLAYER
-    ov_penalties = overall_penalties or OVERALL_LOSER_PENALTIES
+    # Use defaults or overrides. An amount of 0 is an override too.
+    def chosen(value, default):
+        return default if value is None else value
+
+    tw_best = chosen(teams_to_win_best, TEAMS_TO_WIN_BEST)
+    tw_worst = chosen(teams_to_win_worst, TEAMS_TO_WIN_WORST)
+    tl_best = chosen(teams_to_lose_best, TEAMS_TO_LOSE_BEST)
+    tl_worst = chosen(teams_to_lose_worst, TEAMS_TO_LOSE_WORST)
+    lw_per_player = chosen(league_winner_per_player, LEAGUE_WINNER_PER_PLAYER)
+    m_per_player = chosen(monthly_per_player, MONTHLY_PER_PLAYER)
+    ov_penalties = chosen(overall_penalties, OVERALL_LOSER_PENALTIES)
 
     # -------------------------------------------------------------------
     # Teams to Win -- Best
@@ -186,8 +189,6 @@ def create_season_game(
 
     # -------------------------------------------------------------------
     # Overall standings -- 1st wins all penalties from 2nd+
-    # Number of penalty rows = min(len(ov_penalties), num_players - 1)
-    # but we create them all upfront; unused ones just won't fire
     # -------------------------------------------------------------------
     pool_overall = PrizePool.objects.create(
         game=game,
@@ -201,21 +202,9 @@ def create_season_game(
         rank=1,
         amount=Decimal("0.00"),
     )
-    # Only create penalty rows for actual players (ranks 2 to num_players)
-    # Count players already joined (creator is auto-joined)
-    current_player_count = PlayerGame.objects.filter(game=game).count()
-    # Use current count or a reasonable max - penalties capped at num_players-1
-    # Since more players may join, we create rows based on max expected
-    # but at minimum we need len(ov_penalties) capped at the penalty config
-    # We use the penalty config as the upper bound but note this runs at creation
-    # when only creator has joined -- use leagues count as proxy for expected players
-    # Best approach: create all configured penalties, trim in display if needed
-    # Actually: just create all -- admin can delete extras. But for new games,
-    # cap at num_leagues * 2 as a reasonable player count estimate.
-    # SIMPLEST fix: don't create more penalty rows than configured players - 1
+    # Save every penalty: players are still joining. When the draft starts,
+    # sync_overall_penalties removes the ones below last place.
     for row in ov_penalties:
-        if row["rank"] > max(current_player_count, 2):
-            break  # stop creating penalties beyond actual player count
         PrizePayout.objects.create(
             prize_pool=pool_overall,
             rank=row["rank"],

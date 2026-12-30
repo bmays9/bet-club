@@ -10,7 +10,7 @@ from .utils.season_helpers import (
 )
 from collections import OrderedDict
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from django.shortcuts import render, redirect
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
@@ -471,13 +471,7 @@ def create_game(request):
         draft_date_str = request.POST.get("draft_date", "").strip()
         draft_method = request.POST.get("draft_method", "straight")
 
-        # Prize overrides
-        def get_amount(key, default):
-            val = request.POST.get(key, "").strip()
-            try:
-                return Decimal(val) if val else default
-            except Exception:
-                return default
+        prizes = _typed_amounts(request.POST)
 
         errors = []
         if not name:
@@ -490,6 +484,17 @@ def create_game(request):
         group = user_groups.filter(id=group_id).first()
         if not group:
             errors.append("Invalid group selected.")
+        for label, best, worst in (
+            ("Teams to Win", "tw_best", "tw_worst"),
+            ("Teams to Lose", "tl_best", "tl_worst"),
+        ):
+            won = sum(row["amount"] for row in prizes[best])
+            paid = -sum(row["amount"] for row in prizes[worst])
+            if won != paid:
+                errors.append(
+                    f"{label}: the prizes come to £{won} but the penalties "
+                    f"come to £{paid}. They need to match."
+                )
 
         if errors:
             for e in errors:
@@ -497,30 +502,10 @@ def create_game(request):
             return render(request, "season/create_game.html", {
                 "leagues": leagues,
                 "user_groups": user_groups,
-                "defaults": _default_amounts(),
+                "defaults": prizes,
             })
 
         selected_leagues = list(League.objects.filter(id__in=league_ids))
-
-        # Parse prize overrides
-        tw_best = [
-            {"rank": i + 1, "amount": get_amount(f"tw_best_{i+1}", row["amount"])}
-            for i, row in enumerate(TEAMS_TO_WIN_BEST)
-        ]
-        tw_worst = [
-            {"rank": i + 1, "amount": get_amount(f"tw_worst_{i+1}", row["amount"])}
-            for i, row in enumerate(TEAMS_TO_WIN_WORST)
-        ]
-        tl_best = [
-            {"rank": i + 1, "amount": get_amount(f"tl_best_{i+1}", row["amount"])}
-            for i, row in enumerate(TEAMS_TO_LOSE_BEST)
-        ]
-        tl_worst = [
-            {"rank": i + 1, "amount": get_amount(f"tl_worst_{i+1}", row["amount"])}
-            for i, row in enumerate(TEAMS_TO_LOSE_WORST)
-        ]
-        league_per_player = get_amount("league_per_player", LEAGUE_WINNER_PER_PLAYER)
-        monthly_per_player = get_amount("monthly_per_player", MONTHLY_PER_PLAYER)
 
         draft_date = None
         if draft_date_str:
@@ -540,12 +525,13 @@ def create_game(request):
                 leagues=selected_leagues,
                 draft_date=draft_date,
                 draft_method=draft_method,
-                teams_to_win_best=tw_best,
-                teams_to_win_worst=tw_worst,
-                teams_to_lose_best=tl_best,
-                teams_to_lose_worst=tl_worst,
-                league_winner_per_player=league_per_player,
-                monthly_per_player=monthly_per_player,
+                teams_to_win_best=prizes["tw_best"],
+                teams_to_win_worst=prizes["tw_worst"],
+                teams_to_lose_best=prizes["tl_best"],
+                teams_to_lose_worst=prizes["tl_worst"],
+                league_winner_per_player=prizes["league_per_player"],
+                monthly_per_player=prizes["monthly_per_player"],
+                overall_penalties=prizes["overall_penalties"],
             )
             messages.success(request, f"Game '{game.name}' created! Share the draft date with players.")
             return redirect("season_overall")
@@ -556,7 +542,7 @@ def create_game(request):
             return render(request, "season/create_game.html", {
                 "leagues": leagues,
                 "user_groups": user_groups,
-                "defaults": _default_amounts(),
+                "defaults": prizes,
                 "error_detail": error_detail,
             })
 
@@ -578,6 +564,38 @@ def _default_amounts():
         "monthly_per_player": MONTHLY_PER_PLAYER,
         "overall_penalties": OVERALL_LOSER_PENALTIES,
     }
+
+
+def _typed_amounts(data):
+    """
+    The prize amounts from the create form, in the same shape as
+    _default_amounts(). Empty or unreadable boxes keep their default.
+    """
+    def amount(key, default):
+        try:
+            value = Decimal(data.get(key, "").strip()).quantize(Decimal("0.01"))
+        except InvalidOperation:
+            return default
+        return value
+
+    defaults = _default_amounts()
+    typed = {}
+    for key, field, sign in (
+        ("tw_best", "tw_best", 1), ("tw_worst", "tw_worst", -1),
+        ("tl_best", "tl_best", 1), ("tl_worst", "tl_worst", -1),
+        ("overall_penalties", "overall_penalty", -1),
+    ):
+        # Penalties are stored as negative, whether or not a minus was typed
+        typed[key] = [
+            {
+                "rank": row["rank"],
+                "amount": sign * abs(amount(f"{field}_{row['rank']}", row["amount"])),
+            }
+            for row in defaults[key]
+        ]
+    for key in ("league_per_player", "monthly_per_player"):
+        typed[key] = abs(amount(key, defaults[key]))
+    return typed
 
 
 @login_required
