@@ -11,7 +11,7 @@ def _load(game, batches):
     """(picks, handicaps, rows) for a game. batches: league id -> batch."""
     picks = list(
         PlayerPick.objects.filter(game_league__game=game)
-        .select_related("game_league__league")
+        .select_related("game_league__league", "team")
     )
     handicaps = {
         (h.game_league_id, h.team_id): h.points
@@ -40,10 +40,10 @@ def _pick_score(pick, row, handicaps):
     return points, row.played
 
 
-def get_scores(game, batches, since=None):
+def get_pick_scores(game, batches, since=None):
     """
-    Each player's points and games played, per league:
-    {player_game_id: {league_id: {"points": Decimal, "played": int}}}
+    What every picked team adds to its player's total:
+    [{"pick", "points", "played"}], both negative for teams to lose.
 
     batches and since map league id -> StandingsBatch. With since, only what
     happened between the two tables is counted.
@@ -51,30 +51,37 @@ def get_scores(game, batches, since=None):
     picks, handicaps, rows = _load(game, batches)
     start_rows = _load(game, since)[2] if since else {}
 
-    scores = {}
+    found = []
     for pick in picks:
-        league_id = pick.game_league.league_id
-        row = rows.get((league_id, pick.team_id))
+        key = (pick.game_league.league_id, pick.team_id)
+        row = rows.get(key)
         if not row:
             continue
         points, played = _pick_score(pick, row, handicaps)
 
-        start = start_rows.get((league_id, pick.team_id))
+        start = start_rows.get(key)
         # A start table with more games played belongs to last season
         if start and start.played <= row.played:
             start_points, start_played = _pick_score(pick, start, handicaps)
             points -= start_points
             played -= start_played
+        found.append({"pick": pick, "points": points.quantize(PENNY), "played": played})
+    return found
 
+
+def get_scores(game, batches, since=None):
+    """
+    Each player's points and games played, per league:
+    {player_game_id: {league_id: {"points": Decimal, "played": int}}}
+    """
+    scores = {}
+    for score in get_pick_scores(game, batches, since):
+        pick = score["pick"]
         entry = scores.setdefault(pick.player_game_id, {}).setdefault(
-            league_id, {"points": Decimal("0"), "played": 0}
+            pick.game_league.league_id, {"points": Decimal("0.00"), "played": 0}
         )
-        entry["points"] += points
-        entry["played"] += played
-
-    for leagues in scores.values():
-        for entry in leagues.values():
-            entry["points"] = entry["points"].quantize(PENNY)
+        entry["points"] += score["points"]
+        entry["played"] += score["played"]
     return scores
 
 

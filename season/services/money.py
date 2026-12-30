@@ -78,7 +78,7 @@ def _share_places(ranking, amounts):
         start = end
 
 
-def get_awards(game):
+def get_awards(game, batches=None):
     """Every prize and penalty as things stand, as a list of Award."""
     players = {
         pg.id: pg for pg in PlayerGame.objects.filter(game=game)
@@ -88,7 +88,7 @@ def get_awards(game):
         PrizePayout.objects.filter(prize_pool__game=game)
         .select_related("prize_pool__league").order_by("rank", "id")
     )
-    batches = game_batches(game)
+    batches = batches or game_batches(game)
     scores = get_scores(game, batches)
     totals = add_up_leagues(scores)
 

@@ -1,1 +1,1 @@
-{% if amount < 0 %}<span class="text-danger text-nowrap">-&pound;{{ amount|floatformat:2|slice:"1:" }}</span>{% else %}<span class="text-success text-nowrap">+&pound;{{ amount|floatformat:2 }}</span>{% endif %}
+{% if amount < 0 %}<span class="text-danger text-nowrap">-&pound;{{ amount|floatformat:2|slice:"1:" }}</span>{% elif amount %}<span class="text-success text-nowrap">+&pound;{{ amount|floatformat:2 }}</span>{% else %}<span class="text-nowrap">&pound;0.00</span>{% endif %}

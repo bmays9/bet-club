@@ -21,6 +21,7 @@ from .models import (
 )
 from .services.create_game import create_season_game
 from .services.draft import sync_overall_penalties
+from .services.form import spread
 from .services.money import get_awards, player_totals
 
 LONDON = ZoneInfo("Europe/London")
@@ -87,6 +88,12 @@ class SeasonPrizeTests(TestCase):
             fixture_id=Fixture.objects.count() + 1, date=when,
             home_team="A", away_team="B", status_code=status,
         )
+
+    def result(self, league, when, home, away, home_score, away_score):
+        match = self.match(league, when)
+        match.home_team, match.away_team = home, away
+        match.home_score, match.away_score = home_score, away_score
+        match.save()
 
     def play_october_and_november(self):
         """
@@ -452,12 +459,14 @@ class SeasonPrizeTests(TestCase):
         # Games: two leagues of 18 played, win + handicap - lose = 18 each
         self.assertEqual(rows["Overall"][0].games, 36)
         self.assertEqual([p["games_played"] for p in main.context["overall"]], [36, 36, 36])
-        self.assertContains(main, "<td>36</td>", count=3)
+        self.assertContains(main, '<span role="cell">36</span>', count=3, html=True)
         self.assertEqual(rows["Leagues"][0].games, 18)
         self.assertEqual(rows["Teams to Win"][0].games, 18)
         self.assertEqual(rows["Monthly"][0].games, 10)
         self.assertContains(money, "Games")
-        self.assertContains(monthly, "November 2026")
+        won = {m["date"].month: m["awards"] for m in monthly.context["months"] if m["awards"]}
+        self.assertEqual([a.recipient.user.username for a in won[11]], ["bob"])
+        self.assertEqual(sum(r["money"] for r in monthly.context["table"]["rows"]), 0)
 
     def test_league_without_saved_scores_still_counts(self):
         # The live main page had no Premier League: its newest table was saved,
@@ -476,11 +485,63 @@ class SeasonPrizeTests(TestCase):
         leagues = self.client.get(reverse("season_by_league")).context["league_data"]
         self.assertEqual(leagues["Premier League"]["ann"]["games_played"], 13)
         mine = self.client.get(reverse("season_my_teams")).context["picks_data"]
-        self.assertEqual({p["league_rank"] for p in mine}, {1})
+        self.assertEqual(sum(p["our_points"] for p in mine), overall["ann"])
 
     def test_pages_before_any_tables(self):
         self.client.force_login(self.users[0])
         for name in ("season_overall", "season_money", "season_monthly",
                      "season_teams_to_win", "season_teams_to_lose",
-                     "season_by_league", "season_my_teams"):
+                     "season_by_league", "season_my_teams", "season_form"):
             self.assertEqual(self.client.get(reverse(name)).status_code, 200)
+
+    def test_ladder_gaps_follow_the_points(self):
+        self.assertEqual(spread([100, 75, 50], 17), [0, 8, 16])
+        # Close players are moved apart, and never off the end
+        self.assertEqual(spread([100, 99, 98, 50], 17), [0, 1, 2, 16])
+        self.assertEqual(spread([100, 51, 50, 50], 17), [0, 14, 15, 16])
+        self.assertEqual(spread([5, 5], 17), [0, 1])
+        # A league on a scale shared with the others
+        self.assertEqual(spread([75], 17, high=100, low=50), [8])
+
+    def test_week_and_last_five_games_come_from_results(self):
+        epl = self.leagues[0]
+        # Bob's handicap team: six wins, then a draw this week. Ann's team to
+        # lose won this week.
+        for day in (1, 4, 7, 10, 13, 16):
+            self.result(epl, at(11, day, 15), "EPL5", "X", 1, 0)
+        self.result(epl, at(11, 28, 15), "X", "EPL5", 2, 2)
+        self.result(epl, at(11, 28, 15), "EPL7", "X", 3, 0)
+        self.table(epl, at(11, 28, 18), 7, [0] * 9)
+        self.result(epl, at(11, 30, 15), "EPL5", "X", 5, 0)  # not in the table yet
+        self.client.force_login(self.users[0])
+        with mock.patch("django.utils.timezone.now", return_value=at(11, 30, 17)):
+            main = self.client.get(reverse("season_overall")).context
+            form = self.client.get(reverse("season_form")).context
+        tables = {
+            t["title"]: {r["player_game"].user.username: r for r in t["rows"]}
+            for t in main["form_tables"]
+        }
+        self.assertEqual(list(tables), ["Season", "Week", "Month", "Last 5 games"])
+        week, last = tables["Week"], tables["Last 5 games"]
+        # Handicap of 10 over 38 games
+        self.assertEqual(week["bob"]["total"], Decimal("1.26"))
+        self.assertEqual((week["ann"]["total"], week["ann"]["played"]), (-3, -1))
+        self.assertIsNone(week["ann"]["per_game"])
+        self.assertEqual(last["bob"]["total"], Decimal("14.32"))  # 4 x 3 + 1 + 50/38
+        team = next(t for t in form["teams"] if t["team"].name == "EPL5")
+        self.assertEqual("".join(m["result"] for m in team["matches"]), "WWWWD")
+
+    def test_summary_shows_the_gap(self):
+        for league in self.leagues:
+            self.table(league, at(10, 31), 12, [10, 2, 1, 5, 5, 5, 4, 4, 4])
+        found = {}
+        for user in self.users:
+            self.client.force_login(user)
+            context = self.client.get(reverse("season_overall")).context
+            found[user.username] = context["summary"]
+        points = {p["username"]: p["total_points"] for p in context["overall"]}
+        self.assertEqual(found["ann"]["gap"], points["ann"] - points["bob"])
+        self.assertEqual(found["cat"]["gap"], points["ann"] - points["cat"])
+        self.assertEqual(found["ann"]["best"]["place"], 1)
+        # Each league's win and handicap games, less its lose games
+        self.assertEqual(found["ann"]["season_games"], 38 + 46)

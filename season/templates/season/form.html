@@ -1,0 +1,65 @@
+{% extends "season/_season_base.html" %}
+
+{% block season %}
+{% if teams %}
+<div class="season-columns season-columns-form">
+    <section>
+        <h3>Last {{ last_games }} games <small>Latest on the right</small></h3>
+        <div class="season-filter mb-2" role="group" aria-label="Show teams of">
+            <button type="button" class="active" data-player="" aria-pressed="true">Everyone</button>
+            {% for row in table %}
+            <button type="button" data-player="{{ row.player_game.id }}" aria-pressed="false">{{ row.player_game.user.username }}</button>
+            {% endfor %}
+        </div>
+        <div class="table-responsive">
+        <table class="season-table table table-sm table-bordered" id="form-teams">
+            <thead>
+                <tr>
+                    <th class="text-start">Team</th>
+                    <th class="text-start">Player</th>
+                    <th>Lge</th>
+                    <th>Type</th>
+                    <th>Results</th>
+                    <th>Pts</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for team in teams %}
+                <tr data-player="{{ team.player_game.id }}" {% if team.player_game.user_id == user.id %}class="season-me"{% endif %}>
+                    <td class="text-start">{{ team.team.name }}</td>
+                    <td class="text-start">{% include "season/_player.html" with pg=team.player_game %}</td>
+                    <td>{{ team.league }}</td>
+                    <td>{{ team.pick_type }}</td>
+                    <td class="text-nowrap">{% for m in team.matches %}<span class="result result-{{ m.result }}" title="{{ m.date|date:"j M" }}: {{ m.scored }}-{{ m.conceded }} {% if m.at_home %}v{% else %}at{% endif %} {{ m.opponent }}">{{ m.result }}</span>{% empty %}&ndash;{% endfor %}</td>
+                    <td><strong>{{ team.points|floatformat:2 }}</strong></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        </div>
+        <p class="season-note">Points are what the team added to its player's total. Teams to lose take points away, so 0 is the best they can do.</p>
+    </section>
+    <div>
+        <section>
+            <h3>By player</h3>
+            {% include "season/_form_summary.html" %}
+        </section>
+    </div>
+</div>
+<script>
+document.querySelectorAll('.season-filter button').forEach(function (button, i, all) {
+    button.addEventListener('click', function () {
+        all.forEach(function (b) {
+            b.classList.toggle('active', b === button);
+            b.setAttribute('aria-pressed', b === button);
+        });
+        document.querySelectorAll('#form-teams tbody tr').forEach(function (row) {
+            row.hidden = button.dataset.player && row.dataset.player !== button.dataset.player;
+        });
+    });
+});
+</script>
+{% else %}
+<p>No results yet.</p>
+{% endif %}
+{% endblock %}

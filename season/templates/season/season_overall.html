@@ -1,11 +1,7 @@
-{% extends "base.html" %}
-
-{% load static %}
+{% extends "season/_season_base.html" %}
 {% load dict_extras %}
 
-{% block content %}
-
-{% include "season/_season_header.html" %}
+{% block season %}
 
 {% if open_games %}
 <div class="mt-3">
@@ -56,80 +52,104 @@
     </div>
     {% endif %}
 
-    <!-- Game Summary -->
-    {% if overall %}
-    <div class="table-responsive">
-        <table class="table table-sm small-font table-striped table-bordered mt-3 text-center">
-            <thead class="table-dark">
-                <tr class="table-primary">
-                    <th>PL</th>
-                    <th>CH</th>
-                    <th>L1</th>
-                    <th>L2</th>
-                    <th>Player</th>
-                    <th>Games</th>
-                    <th>Total Points</th>
-                    <th>Money</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for player in overall %}
-                {% with username=player.player_game__user__username %}
-                <tr>
-                    {# League ranks with icons #}
-                    <td>
-                        {% with rank=league_ranks|get_item:player.username|get_item:"Premier League" %}
-                        {% if rank %}
-                        <i class="bi bi-trophy-fill text-warning"></i> {{ rank }}
-                        {% else %}
-                        -
-                        {% endif %}
-                        {% endwith %}
-                    </td>
-                    <td>
-                        {% with rank=league_ranks|get_item:player.username|get_item:"Championship" %}
-                        {% if rank %}
-                        <i class="bi bi-award-fill text-secondary"></i> {{ rank }}
-                        {% else %}
-                        -
-                        {% endif %}
-                        {% endwith %}
-                    </td>
-                    <td>
-                        {% with rank=league_ranks|get_item:player.username|get_item:"League One" %}
-                        {% if rank %}
-                        <i class="bi bi-star-fill text-info"></i> {{ rank }}
-                        {% else %}
-                        -
-                        {% endif %}
-                        {% endwith %}
-                    </td>
-                    <td>
-                        {% with rank=league_ranks|get_item:player.username|get_item:"League Two" %}
-                        {% if rank %}
-                        <i class="bi bi-star text-muted"></i> {{ rank }}
-                        {% else %}
-                        -
-                        {% endif %}
-                        {% endwith %}
-                    </td>
+{% if overall %}
 
-                    {# Player name, total points, money #}
-                    <td>{{ player.username }}</td>
-                    <td>{{ player.games_played }}</td>
-                    <td>{{ player.total_points|floatformat:2 }}</td>
-                    <td>{% include "season/_money.html" with amount=player.net_total %}</td>
-                </tr>
-                {% endwith %}
-                {% endfor %}
-            </tbody>
-        </table>
+{% if summary %}
+{% with me=summary.me %}
+<section class="season-summary mb-3" aria-label="Your season">
+    <div>
+        <strong class="season-place">{% if me.tied %}Joint {% endif %}{{ me.place|ordinal }}</strong>
+        {% if summary.gap is not None %}
+        {% if me.place > 1 %}<span>{{ summary.gap|floatformat:2 }} points behind the leader</span>
+        {% elif me.tied %}<span>level on points at the top</span>
+        {% else %}<span>{{ summary.gap|floatformat:2 }} points ahead of 2nd</span>{% endif %}
+        {% endif %}
     </div>
-
-    <p class="text-muted mt-2">As of: {{ latest_time|date:"Y-m-d H:i" }}</p>
-
-    {% else %}
-    <p>No data available yet.</p>
+    <div>
+        <strong>{% include "season/_money.html" with amount=me.net_total %}</strong>
+        <span>if the season ended today</span>
+    </div>
+    <div>
+        <strong>{{ me.games_played }} of {{ summary.season_games }}</strong>
+        <span>games played</span>
+    </div>
+    {% if summary.best %}
+    <div>
+        <strong>{{ summary.best.team.name }}</strong>
+        <span>your best team: {{ summary.best.place|ordinal }} of {{ summary.best.count }} teams to {{ summary.best.kind }}</span>
+    </div>
     {% endif %}
+    {% if summary.worst %}
+    <div>
+        <strong>{{ summary.worst.team.name }}</strong>
+        <span>your worst team: {{ summary.worst.place|ordinal }} of {{ summary.worst.count }} teams to {{ summary.worst.kind }}</span>
+    </div>
+    {% endif %}
+</section>
+{% endwith %}
+{% endif %}
 
-    {% endblock content %}
+<div class="season-ladders" style="--rows: {{ ladder_rows }}; --leagues: {{ league_codes|length }}">
+    <section>
+        <h3>Leaderboard</h3>
+        <div class="ladder" role="table" aria-label="Leaderboard">
+            <div class="ladder-row ladder-head" role="row">
+                <span role="columnheader" aria-label="Position"></span>
+                <span role="columnheader" class="text-start">Player</span>
+                <span role="columnheader">Games</span>
+                <span role="columnheader">Points</span>
+                <span role="columnheader">Money</span>
+                {% for code in league_codes %}<span role="columnheader">{{ code }}</span>{% endfor %}
+            </div>
+            <div class="ladder-space" role="rowgroup">
+                {% for player in overall %}
+                <div class="ladder-row {% if player.player_game.user_id == user.id %}season-me{% endif %}" role="row" style="--row: {{ player.row }}">
+                    <span role="cell">{{ player.place }}{% if player.tied %}={% endif %}</span>
+                    <span role="cell" class="text-start">{% include "season/_player.html" with pg=player.player_game %}</span>
+                    <span role="cell">{{ player.games_played }}</span>
+                    <strong role="cell">{{ player.total_points|floatformat:2 }}</strong>
+                    <span role="cell">{% include "season/_money.html" with amount=player.net_total %}</span>
+                    {% for league in player.league_places %}<span role="cell" class="heat heat-{{ league.heat }}">{{ league.place|default:"-" }}</span>{% endfor %}
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </section>
+
+    {% if league_ladders %}
+    <section>
+        <h3>League points</h3>
+        <div class="ladder ladder-leagues">
+            {% for league in league_ladders %}
+            <div>
+                <div class="ladder-head">{{ league.name }}</div>
+                <div class="ladder-space">
+                    {% for p in league.players %}
+                    <div class="ladder-chip player-{{ colours|get_item:p.player_game.id }} {% if p.player_game.user_id == user.id %}season-me{% endif %}" style="--row: {{ p.row }}">
+                        <span class="season-name">{{ p.player_game.user.username }}</span>
+                        <span>{{ p.points|floatformat:2 }}</span>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
+</div>
+<p class="season-note">The further apart two players are, the bigger the points gap between them. PL, CH, L1 and L2 are places in each league. Money is what each player would win or pay if the season ended today.</p>
+
+<div class="season-forms">
+    {% for table in form_tables %}
+    {% include "season/_form_table.html" %}
+    {% endfor %}
+</div>
+<p class="season-note">+ counts teams to win and handicap teams, &minus; counts teams to lose. PPG is points per game.</p>
+
+<p class="season-note">As of: {{ latest_time|date:"j M Y H:i" }}</p>
+
+{% else %}
+<p>No data available yet.</p>
+{% endif %}
+
+{% endblock %}

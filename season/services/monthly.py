@@ -12,7 +12,9 @@ from django.utils import timezone
 
 from score_predict.models import Fixture
 from season.models import PrizeCategory, PrizePayout, PrizePool, StandingsBatch
-from season.services.scoring import add_up_leagues, get_scores, split_money
+from season.services.scoring import (
+    add_up_leagues, get_pick_scores, get_scores, split_money,
+)
 from updater.models import EXCLUDED_STATUS_CODES, pending_result_fixtures
 
 FINISHED = 100
@@ -87,14 +89,14 @@ def _game_leagues(game):
     return [gl.league for gl in game.game_leagues.select_related("league")]
 
 
-def current_month_scores(game, latest_batches):
-    """Points and games so far this month, per player game id."""
+def current_month_picks(game, latest_batches):
+    """What every picked team has added so far this month, as get_pick_scores()."""
     month = timezone.localdate().replace(day=1)
     since = {
         league.id: month_end_table(league, previous_month(month))[0]
         for league in _game_leagues(game)
     }
-    return add_up_leagues(get_scores(game, latest_batches, since))
+    return get_pick_scores(game, latest_batches, since)
 
 
 def month_scores(game, month, season_over=False):
