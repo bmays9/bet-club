@@ -128,6 +128,7 @@ def season_overall(request):
         }
         overall_list.append({
             "username": player["username"],
+            "games_played": totals[pg_id]["played"],
             "total_points": totals[pg_id]["points"],
             "net_total": player["net"],
         })

@@ -1519,3 +1519,10 @@ tbody .dist-col-highlight {
 .golf-pots > tr > * {
     background-color: #f8f9fa;
 }
+
+/* Green and red can't be read on the blue row that marks your own entry */
+.season-money .table-info .text-success,
+.season-money .table-info .text-danger {
+    color: inherit !important;
+    font-weight: bold;
+}
