@@ -1,11 +1,11 @@
 # season/management/commands/update_season_scores.py
 from django.core.management.base import BaseCommand
-from django.db.models import Sum, Max
-from season.utils.payouts import allocate_payouts_for_game
+from django.db import transaction
+from django.db.models import Max
 import decimal
 
 from season.models import (
-    Game, PlayerPick, PlayerScoreSnapshot,
+    PlayerPick, PlayerScoreSnapshot,
     StandingsRow, StandingsBatch, Handicap, PickType,
 )
 
@@ -13,6 +13,8 @@ from season.models import (
 class Command(BaseCommand):
     help = "Update PlayerScoreSnapshot for the latest standings batches."
 
+    # All or nothing, so a failure can't leave a league without scores
+    @transaction.atomic
     def handle(self, *args, **options):
         # --- Get latest batch per league ---
         latest_batches = (
@@ -110,8 +112,11 @@ class Command(BaseCommand):
                 if s.game_league_id == game_league_id and s.batch_id == batch_id
             ]
             league_snaps.sort(key=lambda s: s.league_total_points, reverse=True)
-            for rank, snap in enumerate(league_snaps, start=1):
-                snap.league_rank = rank
+            for snap in league_snaps:
+                # Tied players share a rank
+                snap.league_rank = 1 + sum(
+                    s.league_total_points > snap.league_total_points for s in league_snaps
+                )
                 snap.save(update_fields=["league_rank"])
 
         # --- Overall totals: sum league_total_points per player across leagues ---
@@ -132,24 +137,11 @@ class Command(BaseCommand):
         # --- Overall ranks ---
         ranked = sorted(player_totals.items(), key=lambda kv: kv[1], reverse=True)
         batch_id_list = [b.id for b in batch_map.values()]
-        for rank, (player_game_id, total) in enumerate(ranked, start=1):
+        for player_game_id, total in ranked:
+            rank = 1 + sum(other > total for _, other in ranked)
             PlayerScoreSnapshot.objects.filter(
                 player_game_id=player_game_id,
                 batch_id__in=batch_id_list,
             ).update(overall_rank=rank)
 
         self.stdout.write(self.style.SUCCESS("Scoring complete."))
-
-        # --- Allocate prize payouts ---
-        game_ids = PlayerPick.objects.filter(
-            game_league__league__in=batch_map.keys()
-        ).values_list("game_league__game", flat=True).distinct()
-
-        for game_id in game_ids:
-            try:
-                game = Game.objects.get(id=game_id)
-                allocate_payouts_for_game(game, batch_map)
-            except Exception as e:
-                self.stdout.write(
-                    self.style.ERROR(f"Payout allocation failed for game {game_id}: {e}")
-                )

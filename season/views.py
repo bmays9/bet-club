@@ -1,23 +1,19 @@
 # season/views.py
 from .models import (
-    PlayerScoreSnapshot, StandingsRow, PlayerPick, PickType,
+    StandingsRow, PlayerPick, PickType,
     Handicap, StandingsBatch, PrizePool, PrizePayout,
     PrizeCategory, PlayerGame, Game, GameLeague, League, Team,
 )
 from .utils.season_helpers import (
     get_group_and_game_selection,
-    get_latest_batch_ids,
     get_latest_batches_map,
-    get_month_start_batch_ids,
 )
-from calendar import monthrange, month_name
 from collections import OrderedDict
 from datetime import date
 from decimal import Decimal
 from django.shortcuts import render, redirect
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
-from django.db.models import Sum, Max
 from django.utils.timezone import now
 from season.prize_config import (
     TEAMS_TO_WIN_BEST, TEAMS_TO_WIN_WORST,
@@ -26,24 +22,17 @@ from season.prize_config import (
     OVERALL_LOSER_PENALTIES,
 )
 from season.services.create_game import create_season_game
+from season.services.money import game_batches, get_awards, player_totals
+from season.services.monthly import MonthNotReady, current_month_scores, month_scores
+from season.services.scoring import add_up_leagues, get_league_places, get_scores
 from groups.models import UserGroup
 
-CATEGORY_ORDER = [
-    "Overall", "Leagues", "Teams to Win", "Teams to Lose", "Monthly",
-]
-
-CATEGORY_MAP = {
-    "overall": "Overall",
-    "league_total": "Leagues",
-    "league": "Leagues",
-    "leagues": "Leagues",
-    "teams_to_win": "Teams to Win",
-    "teams to win": "Teams to Win",
-    "teams_to_lose": "Teams to Lose",
-    "teams to lose": "Teams to Lose",
-    "monthly_winner": "Monthly",
-    "monthly": "Monthly",
-    "month": "Monthly",
+CATEGORY_NAMES = {
+    PrizeCategory.OVERALL: "Overall",
+    PrizeCategory.LEAGUE_WINNER: "Leagues",
+    PrizeCategory.TEAMS_TO_WIN: "Teams to Win",
+    PrizeCategory.TEAMS_TO_LOSE: "Teams to Lose",
+    PrizeCategory.MONTH_WINNER: "Monthly",
 }
 
 LEAGUE_CODE_MAP = {
@@ -118,63 +107,42 @@ def season_overall(request):
         ctx.update({"overall": [], "league_ranks": {}, "latest_time": None})
         return render(request, "season/season_overall.html", ctx)
 
-    # Latest batch IDs filtered to leagues in this game
-    game_league_ids = GameLeague.objects.filter(
-        game=selected_game
-    ).values_list("league_id", flat=True)
-
-    batch_ids = get_latest_batch_ids()
-    # Further filter to only batches for leagues in this game
-    batch_ids = list(
-        StandingsBatch.objects.filter(
-            id__in=batch_ids,
-            league_id__in=game_league_ids,
-        ).values_list("id", flat=True)
-    )
-
-    snaps = PlayerScoreSnapshot.objects.filter(
-        batch_id__in=batch_ids,
-        player_game__in=player_games,
-    ).select_related("player_game__user", "game_league__league")
-
-    overall = (
-        snaps.values("player_game_id", "player_game__user__username")
-        .annotate(total=Sum("league_total_points"))
-        .order_by("-total")
-    )
+    batches = game_batches(selected_game)
+    scores = get_scores(selected_game, batches)
+    league_places = get_league_places(scores)
+    totals = add_up_leagues(scores)
+    leagues = {
+        gl.league_id: gl.league
+        for gl in selected_game.game_leagues.select_related("league")
+    }
 
     league_ranks = {}
-    for snap in snaps:
-        username = snap.player_game.user.username
-        league_name = snap.game_league.league.name
-        league_ranks.setdefault(username, {})[league_name] = snap.league_rank
-
-    latest_time = (
-        StandingsBatch.objects.filter(id__in=batch_ids)
-        .aggregate(latest=Max("taken_at"))["latest"]
-    )
-
-    # Player net totals via custom queryset
-    players = PlayerGame.objects.with_net_total(game=selected_game)
-    player_map = {pg.user.username: pg for pg in players}
-
     overall_list = []
-    for snap in overall:
-        username = snap["player_game__user__username"]
-        pg = player_map.get(username)
+    for player in player_totals(selected_game):
+        pg_id = player["player_game"].id
+        if pg_id not in totals:
+            continue
+        league_ranks[player["username"]] = {
+            leagues[league_id].name: place
+            for league_id, place in league_places[pg_id].items()
+        }
         overall_list.append({
-            "username": username,
-            "total_points": snap["total"],
-            "total_payouts": getattr(pg, "total_payouts", 0),
-            "total_fees": getattr(pg, "total_fees", 0),
-            "net_total": getattr(pg, "money_total", 0),
+            "username": player["username"],
+            "games_played": totals[pg_id]["played"],
+            "total_points": totals[pg_id]["points"],
+            "net_total": player["net"],
         })
+    overall_list.sort(key=lambda p: p["total_points"], reverse=True)
+
+    latest_time = max(
+        (b.taken_at for league_id, b in batches.items() if league_id in leagues),
+        default=None,
+    )
 
     ctx.update({
         "overall": overall_list,
         "league_ranks": league_ranks,
         "latest_time": latest_time,
-        "players": players,
     })
     return render(request, "season/season_overall.html", ctx)
 
@@ -223,6 +191,7 @@ def season_teams_to_win(request):
                 total_points = (total_points / Decimal("38")) * Decimal("46")
 
         teams.append({
+            "pick_id": pick.id,
             "team": pick.team,
             "player_game": pick.player_game,
             "league": LEAGUE_CODE_MAP.get(pick.game_league.league.name, pick.game_league.league.name),
@@ -232,17 +201,9 @@ def season_teams_to_win(request):
         })
 
     teams_sorted = sorted(teams, key=lambda x: x["total_points"], reverse=True)[:20]
-    worst_teams = sorted(teams, key=lambda x: x["total_points"])[:20]
+    worst_teams = [dict(t) for t in sorted(teams, key=lambda x: x["total_points"])[:20]]
 
-    prize_pool = _get_prize_pool(selected_game, PrizeCategory.TEAMS_TO_WIN)
-    payout_map = _build_payout_map(prize_pool, selected_game)
-
-    for idx, t in enumerate(teams_sorted, 1):
-        t["rank"] = idx
-        t["prize"] = payout_map.get(idx, Decimal("0.00"))
-    for idx, t in enumerate(worst_teams, 1):
-        t["rank"] = idx
-        t["prize"] = payout_map.get(idx, Decimal("0.00"))
+    _add_ranks_and_prizes(selected_game, teams_sorted, worst_teams)
 
     ctx.update({
         "batch": max(league_latest_batch.values(), key=lambda b: b.taken_at) if league_latest_batch else None,
@@ -286,6 +247,7 @@ def season_teams_to_lose(request):
             total_points = Decimal(str(row.pure_points)) if row else Decimal("0")
 
         teams.append({
+            "pick_id": pick.id,
             "team": pick.team,
             "player_game": pick.player_game,
             "league": LEAGUE_CODE_MAP.get(pick.game_league.league.name, pick.game_league.league.name),
@@ -295,17 +257,9 @@ def season_teams_to_lose(request):
         })
 
     teams_sorted = sorted(teams, key=lambda x: x["total_points"])[:15]
-    worst_teams = sorted(teams, key=lambda x: x["total_points"], reverse=True)[:15]
+    worst_teams = [dict(t) for t in sorted(teams, key=lambda x: x["total_points"], reverse=True)[:15]]
 
-    prize_pool = _get_prize_pool(selected_game, PrizeCategory.TEAMS_TO_LOSE)
-    payout_map = _build_payout_map(prize_pool, selected_game)
-
-    for idx, t in enumerate(teams_sorted, 1):
-        t["rank"] = idx
-        t["prize"] = payout_map.get(idx, Decimal("0.00"))
-    for idx, t in enumerate(worst_teams, 1):
-        t["rank"] = idx
-        t["prize"] = payout_map.get(idx, Decimal("0.00"))
+    _add_ranks_and_prizes(selected_game, teams_sorted, worst_teams)
 
     ctx.update({
         "batch": max(league_latest_batch.values(), key=lambda b: b.taken_at) if league_latest_batch else None,
@@ -321,34 +275,29 @@ def season_by_league(request):
     selected_game = sel["selected_game"]
     player_games = sel["player_games"]
 
-    batch_ids = get_latest_batch_ids()
-    if not batch_ids:
+    if not selected_game:
         ctx.update({"batch": None, "league_data": {}})
         return render(request, "season/byleagues.html", ctx)
 
-    snaps = (
-        PlayerScoreSnapshot.objects
-        .filter(batch_id__in=batch_ids, player_game__in=player_games)
-        .select_related("player_game__user", "game_league__league")
-    )
-
+    batches = game_batches(selected_game)
+    scores = get_scores(selected_game, batches)
     league_data = {}
-    for snap in snaps:
-        league_name = snap.game_league.league.name
-        username = snap.player_game.user.username
-        entry = league_data.setdefault(league_name, {})
-        player_entry = entry.setdefault(username, {"total_points": Decimal("0")})
-        player_entry["total_points"] += snap.league_total_points
+    leagues = [gl.league for gl in selected_game.game_leagues.select_related("league")]
+    for league in leagues:
+        rows = [
+            (pg.user.username, scores[pg.id][league.id])
+            for pg in player_games.select_related("user")
+            if league.id in scores.get(pg.id, {})
+        ]
+        if rows:
+            league_data[league.name] = {
+                username: {"total_points": e["points"], "games_played": e["played"]}
+                for username, e in sorted(rows, key=lambda r: -r[1]["points"])
+            }
 
-    for league_name in league_data:
-        league_data[league_name] = dict(
-            sorted(league_data[league_name].items(),
-                   key=lambda x: x[1]["total_points"], reverse=True)
-        )
-
-    latest_batch = (
-        StandingsBatch.objects.filter(id__in=batch_ids)
-        .order_by("-taken_at").first()
+    latest_batch = max(
+        (batches[lg.id] for lg in leagues if lg.id in batches),
+        key=lambda b: b.taken_at, default=None,
     )
     ctx.update({"batch": latest_batch, "league_data": league_data})
     return render(request, "season/byleagues.html", ctx)
@@ -360,17 +309,22 @@ def season_my_teams(request):
     selected_game = sel["selected_game"]
     player_games = sel["player_games"]
 
-    batch_ids = get_latest_batch_ids()
     league_batches = get_latest_batches_map()
     user = request.user
 
     picks = PlayerPick.objects.filter(
         player_game__user=user,
         player_game__in=player_games,
-    ).select_related("player_game", "team", "game_league__league")
+    ).select_related("player_game__game", "team", "game_league__league")
 
     picks_data = []
+    places = {}  # per game, as a user can be in several
     for pick in picks:
+        game_id = pick.player_game.game_id
+        if game_id not in places:
+            places[game_id] = get_league_places(
+                get_scores(pick.player_game.game, league_batches)
+            )
         league = pick.game_league.league
         batch = league_batches.get(league.id)
         row = pick.team.standings_rows.filter(batch=batch).first() if batch else None
@@ -381,12 +335,6 @@ def season_my_teams(request):
         our_points = pure_points
         if pick.pick_type == PickType.HANDICAP and hcp:
             our_points += round(hcp.points * played / league.season_games, 2)
-
-        snap = (
-            pick.player_game.score_snapshots
-            .filter(game_league__league=league, batch=batch)
-            .first()
-        ) if batch else None
 
         picks_data.append({
             "pick_number": pick.pick_number,
@@ -401,7 +349,7 @@ def season_my_teams(request):
             "pure_points": pure_points,
             "our_points": our_points,
             "handicap": hcp.points if hcp else 0,
-            "league_rank": snap.league_rank if snap else None,
+            "league_rank": places[game_id].get(pick.player_game_id, {}).get(league.id),
         })
 
     ctx["picks_data"] = picks_data
@@ -414,36 +362,17 @@ def season_monthly(request):
     selected_game = sel["selected_game"]
     player_games = sel["player_games"]
 
-    batch_ids = get_latest_batch_ids()
-    month_start_batch_ids = get_month_start_batch_ids()
-
-    if not batch_ids:
-        ctx.update({"current_month_scores": [], "previous_winners": []})
-        return render(request, "season/monthly.html", ctx)
-
-    latest_totals = (
-        PlayerScoreSnapshot.objects
-        .filter(batch_id__in=batch_ids, player_game__in=player_games)
-        .values("player_game_id", "player_game__user__username")
-        .annotate(total_points=Sum("league_total_points"))
-    )
-
-    prev_totals_map = {
-        row["player_game_id"]: row["total_points"]
-        for row in PlayerScoreSnapshot.objects
-        .filter(batch_id__in=month_start_batch_ids, player_game__in=player_games)
-        .values("player_game_id")
-        .annotate(total_points=Sum("league_total_points"))
-    }
-
-    current_month_scores = sorted([
-        {
-            "player_game_id": row["player_game_id"],
-            "username": row["player_game__user__username"],
-            "total_points": row["total_points"] - prev_totals_map.get(row["player_game_id"], 0),
-        }
-        for row in latest_totals
-    ], key=lambda x: x["total_points"], reverse=True)
+    month_scores_now = []
+    if selected_game:
+        so_far = current_month_scores(selected_game, get_latest_batches_map())
+        month_scores_now = sorted([
+            {
+                "player_game_id": pg.id,
+                "username": pg.user.username,
+                "total_points": so_far[pg.id]["points"],
+            }
+            for pg in player_games.select_related("user") if pg.id in so_far
+        ], key=lambda x: x["total_points"], reverse=True)
 
     previous_winners = []
     if selected_game:
@@ -465,7 +394,7 @@ def season_monthly(request):
             })
 
     ctx.update({
-        "current_month_scores": current_month_scores,
+        "current_month_scores": month_scores_now,
         "previous_winners": previous_winners,
     })
     return render(request, "season/monthly.html", ctx)
@@ -477,108 +406,37 @@ def prize_summary(request):
     selected_game = sel["selected_game"]
     player_games = sel["player_games"]
 
-    grouped = OrderedDict((k, []) for k in CATEGORY_ORDER)
+    grouped = OrderedDict((k, []) for k in CATEGORY_NAMES.values())
 
     if not selected_game:
         ctx.update({"grouped_payouts": grouped, "category_columns": {}})
         return render(request, "season/season_money.html", ctx)
 
-    try:
-        num_players = player_games.count()
-    except Exception:
-        num_players = selected_game.players.count()
-
-    payouts_qs = (
-        PrizePayout.objects
-        .filter(prize_pool__game=selected_game)
-        .select_related(
-            "prize_pool", "prize_pool__league",
-            "recipient__user", "winning_pick__team",
-        )
-        # Positive amounts (prizes) first, negative (penalties) last
-        # Within each group, order by rank
-        .order_by("prize_pool__category", "-amount", "rank")
-    )
-
-    for payout in payouts_qs:
-        raw_cat = (payout.prize_pool.category or "").lower().strip()
-        normalized = CATEGORY_MAP.get(raw_cat)
-        if normalized is None and payout.prize_pool.league_id:
-            normalized = "Leagues"
-        if normalized is None:
-            normalized = getattr(payout.prize_pool, "name", raw_cat) or "Other"
-
-        try:
-            if payout.entry_fee_per_player and num_players:
-                # Per-player prize: fee * (num_players - 1)
-                prize_value = payout.entry_fee_per_player * Decimal(str(max(num_players - 1, 1)))
-            elif (payout.prize_pool.category == "overall"
-                  and payout.rank == 1
-                  and (not payout.amount or payout.amount == 0)):
-                # Overall winner: dynamically sum all penalty amounts
-                prize_value = PrizePayout.objects.filter(
-                    prize_pool=payout.prize_pool,
-                    rank__gt=1,
-                    amount__lt=0,
-                ).aggregate(
-                    total=__import__("django.db.models", fromlist=["Sum"]).Sum("amount")
-                )["total"] or Decimal("0")
-                prize_value = abs(prize_value)
-            elif payout.recipient and payout.amount:
-                # Settled row -- keep sign (negative = penalty, positive = prize)
-                prize_value = payout.amount
-            elif payout.amount is not None:
-                # Config row -- keep sign
-                prize_value = payout.amount
-            else:
-                prize_value = None
-        except Exception:
-            prize_value = None
-
-        # Skip monthly config rows (no recipient, no awarded_for_month)
-        # Only show settled monthly rows where a winner was assigned
-        is_monthly = normalized == "Monthly"
-        is_config_row = payout.recipient is None and not payout.awarded_for_month
-        if is_monthly and is_config_row:
-            continue
-
-        item = {
-            "prize_pool": payout.prize_pool,
-            "payout": payout,
-            "rank": payout.rank,
-            "recipient": payout.recipient,
-            "winning_pick": payout.winning_pick,
-            "league": payout.prize_pool.league,
-            "points": payout.points,
-            "prize_value": prize_value,
-        }
-        if normalized not in grouped:
-            grouped[normalized] = []
-        grouped[normalized].append(item)
-
-    for items in grouped.values():
-        # Positive amounts (prizes) first ordered by rank, then negatives (penalties)
-        items.sort(key=lambda it: (
-            1 if (it["payout"].amount is not None and it["payout"].amount < 0) else 0,
-            it["rank"] is None,
-            it["rank"] or 0,
-        ))
-
-    for item in grouped.get("Monthly", []):
-        closing_date = getattr(item["payout"], "awarded_for_month", None)
-        item["month"] = month_name[closing_date.month] if closing_date else None
+    awards = get_awards(selected_game)
+    months = {}
+    for award in awards:
+        month = award.awarded_for_month
+        if month:
+            if month not in months:
+                try:
+                    months[month] = month_scores(selected_game, month)
+                except MonthNotReady:
+                    months[month] = {}
+            award.games = months[month].get(award.recipient.id, {}).get("played")
+        grouped[CATEGORY_NAMES[award.prize_pool.category]].append(award)
+    grouped["Monthly"].sort(key=lambda a: a.awarded_for_month or date.min)
 
     category_columns = {
-        "Overall": ["rank", "player", "points", "prize_value"],
-        "Leagues": ["prize_pool", "player", "points", "prize_value"],
-        "Teams to Win": ["rank", "player", "winning_pick", "league", "type", "points", "prize_value"],
-        "Teams to Lose": ["rank", "player", "winning_pick", "league", "points", "prize_value"],
-        "Monthly": ["month", "player", "points", "prize_value"],
+        "Overall": ["rank", "player", "games", "points", "prize_value"],
+        "Leagues": ["prize_pool", "player", "games", "points", "prize_value"],
+        "Teams to Win": ["rank", "player", "winning_pick", "league", "type", "games", "points", "prize_value"],
+        "Teams to Lose": ["rank", "player", "winning_pick", "league", "games", "points", "prize_value"],
+        "Monthly": ["month", "player", "games", "points", "prize_value"],
     }
 
     ctx.update({
         "grouped_payouts": grouped,
-        "num_players": num_players,
+        "player_totals": player_totals(selected_game, awards),
         "category_columns": category_columns,
     })
     return render(request, "season/season_money.html", ctx)
@@ -588,25 +446,17 @@ def prize_summary(request):
 # Helpers
 # -------------------------------------------------------
 
-def _get_prize_pool(game, category):
-    if not game:
-        return None
-    return PrizePool.objects.filter(
-        game=game, category=category, active=True
-    ).prefetch_related("payouts").first()
-
-
-def _build_payout_map(prize_pool, game):
-    if not prize_pool or not game:
-        return {}
-    num_players = game.players.count()
-    payout_map = {}
-    for payout in prize_pool.payouts.all():
-        if payout.rank:
-            payout_map[payout.rank] = payout.amount or Decimal("0.00")
-        elif payout.entry_fee_per_player:
-            payout_map[1] = payout.calculate_prize(num_players)
-    return payout_map
+def _add_ranks_and_prizes(game, best, worst):
+    """Number the best and worst teams, and add what each wins or pays."""
+    values = {}
+    for award in get_awards(game) if game else []:
+        if award.winning_pick:
+            pick_id = award.winning_pick.id
+            values[pick_id] = values.get(pick_id, 0) + award.prize_value
+    for teams, sign in ((best, 1), (worst, -1)):
+        for idx, t in enumerate(teams, 1):
+            t["rank"] = idx
+            t["prize"] = max(sign * values.get(t["pick_id"], 0), 0)
 
 
 @login_required

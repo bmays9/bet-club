@@ -67,6 +67,7 @@
                     <th>L1</th>
                     <th>L2</th>
                     <th>Player</th>
+                    <th>Games</th>
                     <th>Total Points</th>
                     <th>Money</th>
                 </tr>
@@ -115,8 +116,9 @@
 
                     {# Player name, total points, money #}
                     <td>{{ player.username }}</td>
-                    <td>{{ player.total_points }}</td>
-                    <td>&pound;{{ player.net_total|floatformat:2 }}</td>
+                    <td>{{ player.games_played }}</td>
+                    <td>{{ player.total_points|floatformat:2 }}</td>
+                    <td>{% include "season/_money.html" with amount=player.net_total %}</td>
                 </tr>
                 {% endwith %}
                 {% endfor %}

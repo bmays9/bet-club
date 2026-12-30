@@ -18,7 +18,7 @@
     {% if summary.is_entry %}
     {{ summary.payer_count }} player{{ summary.payer_count|pluralize }} &middot; {{ summary.fee|gbp }} entry
     {% else %}
-    {{ summary.payer_count }} player{{ summary.payer_count|pluralize }} paid {{ summary.fee|gbp }}{% if summary.payer_count > 1 %} each{% endif %}
+    {{ summary.payer_count }} player{{ summary.payer_count|pluralize }} paid {% if summary.fee is None %}in{% else %}{{ summary.fee|gbp }}{% if summary.payer_count > 1 %} each{% endif %}{% endif %}
     {% endif %}
 </div>
 {% endif %}
