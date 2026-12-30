@@ -1,0 +1,33 @@
+<section id="{{ id }}">
+    <h3>{{ title }}</h3>
+    <div class="table-responsive">
+    <table class="season-table table table-sm table-bordered">
+        <thead>
+            <tr>
+                <th></th>
+                <th class="text-start">Team</th>
+                <th class="text-start">Player</th>
+                <th>Lge</th>
+                <th>Type</th>
+                <th>Pld</th>
+                <th>Pts</th>
+                <th>Prize</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for team in teams %}
+            <tr {% if team.player_game.user_id == user.id %}class="season-me"{% endif %}>
+                <td>{{ team.place }}</td>
+                <td class="text-start">{{ team.team.name }}</td>
+                <td class="text-start">{% include "season/_player.html" with pg=team.player_game %}</td>
+                <td>{{ team.league }}</td>
+                <td>{{ team.pick_type }}</td>
+                <td>{{ team.played }}</td>
+                <td>{{ team.points|floatformat:2 }}</td>
+                <td>{% if team.prize %}{% include "season/_money.html" with amount=team.prize %}{% endif %}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+</section>

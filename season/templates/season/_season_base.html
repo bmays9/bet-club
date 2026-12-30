@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="season-page">
+    {% include "season/_season_header.html" %}
+    {% block season %}{% endblock %}
+</div>
+{% endblock content %}

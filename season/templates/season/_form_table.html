@@ -1,0 +1,35 @@
+<section>
+    <h3>{{ table.title }}{% if table.note %} <small>{{ table.note }}</small>{% endif %}</h3>
+    <div class="table-responsive">
+    <table class="season-table table table-sm table-bordered">
+        <thead>
+            <tr>
+                <th class="text-start">Player</th>
+                <th class="season-for">+P</th>
+                <th class="season-for">+Pts</th>
+                <th class="season-against">&minus;P</th>
+                <th class="season-against">&minus;Pts</th>
+                <th>Games</th>
+                <th>Total</th>
+                <th>PPG</th>
+                {% if show_money %}<th>Money</th>{% endif %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in table.rows %}
+            <tr {% if row.player_game.user_id == user.id %}class="season-me"{% endif %}>
+                <td class="text-start">{% include "season/_player.html" with pg=row.player_game %}</td>
+                <td class="season-for">{{ row.won_played }}</td>
+                <td class="season-for">{{ row.won_points|floatformat:2 }}</td>
+                <td class="season-against">{{ row.lost_played }}</td>
+                <td class="season-against">{{ row.lost_points|floatformat:2 }}</td>
+                <td>{{ row.played }}</td>
+                <td><strong>{{ row.total|floatformat:2 }}</strong></td>
+                <td>{% if row.per_game is None %}&ndash;{% else %}{{ row.per_game|floatformat:2 }}{% endif %}</td>
+                {% if show_money %}<td>{% include "season/_money.html" with amount=row.money %}</td>{% endif %}
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+</section>

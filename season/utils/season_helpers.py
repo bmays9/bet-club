@@ -10,6 +10,7 @@ def get_group_and_game_selection(user, request):
     Auto-selects group if user only has one.
     Auto-selects game if the group only has one game,
     OR if the user is only in one game within the group.
+    Otherwise shows the user's newest active game.
     """
     user_groups = UserGroup.objects.filter(members=user)
     selected_group_id = request.GET.get("group")
@@ -45,7 +46,9 @@ def get_group_and_game_selection(user, request):
     elif group_games.count() == 1:
         selected_game = group_games.first()
     else:
-        selected_game = None
+        selected_game = (
+            user_games.filter(status=Game.Status.ACTIVE).order_by("-id").first()
+        )
 
     # PlayerGames for scoring
     player_games = PlayerGame.objects.filter(game__group=selected_group)

@@ -1,8 +1,7 @@
 # season/views.py
 from .models import (
     StandingsRow, PlayerPick, PickType,
-    Handicap, StandingsBatch, PrizePool, PrizePayout,
-    PrizeCategory, PlayerGame, Game, GameLeague, League, Team,
+    Handicap, PrizeCategory, PlayerGame, Game, GameLeague, League, Team,
 )
 from .utils.season_helpers import (
     get_group_and_game_selection,
@@ -14,7 +13,7 @@ from decimal import Decimal, InvalidOperation
 from django.shortcuts import render, redirect
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
-from django.utils.timezone import now
+from django.utils.timezone import localdate, now
 from season.prize_config import (
     TEAMS_TO_WIN_BEST, TEAMS_TO_WIN_WORST,
     TEAMS_TO_LOSE_BEST, TEAMS_TO_LOSE_WORST,
@@ -22,9 +21,14 @@ from season.prize_config import (
     OVERALL_LOSER_PENALTIES,
 )
 from season.services.create_game import create_season_game
+from season.services.form import (
+    LAST_GAMES, form_table, form_tables, ladder_rows, match_form, spread,
+)
 from season.services.money import game_batches, get_awards, player_totals
-from season.services.monthly import MonthNotReady, current_month_scores, month_scores
-from season.services.scoring import add_up_leagues, get_league_places, get_scores
+from season.services.monthly import MonthNotReady, current_month_picks, month_scores
+from season.services.scoring import (
+    add_up_leagues, get_league_places, get_pick_scores, get_scores, get_team_scores,
+)
 from groups.models import UserGroup
 
 CATEGORY_NAMES = {
@@ -44,11 +48,8 @@ LEAGUE_CODE_MAP = {
 
 PICK_TYPE_CODE = {"win": "W", "handicap": "H", "lose": "L"}
 
-# EPL adjustment: EPL plays 38 games vs 46 in other leagues.
-# For win/lose ranking tables only: adjusted_points = points / 38 * 46
-# This ONLY applies to WIN and LOSE picks, NOT handicap picks.
-EPL_SEASON_GAMES = 38
-OTHER_SEASON_GAMES = 46
+# How many player colours there are in custom_style.css
+PLAYER_COLOURS = 10
 
 
 def _base_ctx(sel):
@@ -57,6 +58,7 @@ def _base_ctx(sel):
         "selected_group": sel["selected_group"],
         "group_games": sel["group_games"],
         "selected_game": sel["selected_game"],
+        "colours": _player_colours(sel["selected_game"]),
     }
 
 
@@ -65,7 +67,6 @@ def season_overall(request):
     ctx = _base_ctx(sel)
     selected_game = sel["selected_game"]
     selected_group = sel["selected_group"]
-    player_games = sel["player_games"]
 
     # ---- Open/Draft games visible to group members ----
     open_games = []
@@ -111,22 +112,21 @@ def season_overall(request):
     scores = get_scores(selected_game, batches)
     league_places = get_league_places(scores)
     totals = add_up_leagues(scores)
-    leagues = {
-        gl.league_id: gl.league
-        for gl in selected_game.game_leagues.select_related("league")
-    }
+    leagues = _game_leagues(selected_game)
+    awards = get_awards(selected_game, batches)
 
     league_ranks = {}
     overall_list = []
-    for player in player_totals(selected_game):
+    for player in player_totals(selected_game, awards):
         pg_id = player["player_game"].id
         if pg_id not in totals:
             continue
         league_ranks[player["username"]] = {
-            leagues[league_id].name: place
-            for league_id, place in league_places[pg_id].items()
+            league.name: league_places[pg_id][league.id]
+            for league in leagues if league.id in league_places[pg_id]
         }
         overall_list.append({
+            "player_game": player["player_game"],
             "username": player["username"],
             "games_played": totals[pg_id]["played"],
             "total_points": totals[pg_id]["points"],
@@ -134,139 +134,65 @@ def season_overall(request):
         })
     overall_list.sort(key=lambda p: p["total_points"], reverse=True)
 
+    # The ladder: the points decide how far down a player is
+    count = len(overall_list)
+    rows = ladder_rows(count)
+    at = spread([p["total_points"] for p in overall_list], rows)
+    for player, row in zip(overall_list, at):
+        points = player["total_points"]
+        player["place"] = 1 + sum(p["total_points"] > points for p in overall_list)
+        player["tied"] = sum(p["total_points"] == points for p in overall_list) > 1
+        player["row"] = row
+        ranks = league_ranks[player["username"]]
+        player["league_places"] = [
+            {
+                "code": LEAGUE_CODE_MAP.get(league.name, league.code),
+                "place": ranks.get(league.name),
+                "heat": _heat(ranks.get(league.name), count),
+            }
+            for league in leagues
+        ]
+
     latest_time = max(
-        (b.taken_at for league_id, b in batches.items() if league_id in leagues),
-        default=None,
+        (batches[lg.id].taken_at for lg in leagues if lg.id in batches), default=None,
     )
 
     ctx.update({
         "overall": overall_list,
+        "ladder_rows": rows,
+        "league_codes": [LEAGUE_CODE_MAP.get(lg.name, lg.code) for lg in leagues],
+        "league_ladders": _league_ladders(leagues, scores, overall_list, rows),
+        "form_tables": form_tables(
+            selected_game, [p["player_game"] for p in overall_list], batches,
+        ) if overall_list else [],
+        "summary": _my_summary(request.user, selected_game, batches, overall_list),
         "league_ranks": league_ranks,
         "latest_time": latest_time,
     })
     return render(request, "season/season_overall.html", ctx)
 
 
-def season_teams_to_win(request):
+def season_team_rankings(request):
+    """Every team to win and every team to lose, best first, with the prizes."""
     sel = get_group_and_game_selection(request.user, request)
     ctx = _base_ctx(sel)
     selected_game = sel["selected_game"]
 
-    league_latest_batch = get_latest_batches_map()
-    if not league_latest_batch:
-        ctx.update({"teams": [], "worst_teams": [], "batch": None})
-        return render(request, "season/towin.html", ctx)
-
-    picks = PlayerPick.objects.filter(
-        game_league__game=selected_game,
-        pick_type__in=[PickType.HANDICAP, PickType.WIN],
-    ).select_related(
-        "player_game__user", "team", "game_league", "game_league__league"
-    ) if selected_game else PlayerPick.objects.none()
-
-    teams = []
-    for pick in picks:
-        batch = league_latest_batch.get(pick.game_league.league_id)
-        if not batch:
-            continue
-        row = pick.team.standings_rows.filter(batch=batch).first()
-        games_played = row.played if row else 0
-        pure_points = row.pure_points if row else 0
-        total_points = Decimal(str(pure_points))
-
-
-        if pick.pick_type == PickType.HANDICAP:
-            # Handicap picks: add handicap bonus, NO league adjustment
-            hcp = pick.team.handicaps.filter(game_league=pick.game_league).first()
-            if hcp:
-                season_games = pick.game_league.league.season_games
-                total_points += Decimal(str(round(hcp.points * games_played / season_games, 2)))
-        elif pick.pick_type == PickType.WIN:
-            # Win picks only: apply points-per-game adjustment for EPL
-            # EPL plays 38 games vs 46 in other leagues
-            # Adjusted points = pure_points / 38 * 46
-            league_name = pick.game_league.league.name
-            season_games = pick.game_league.league.season_games
-            if league_name == "Premier League" and season_games > 0:
-                total_points = (total_points / Decimal("38")) * Decimal("46")
-
-        teams.append({
-            "pick_id": pick.id,
-            "team": pick.team,
-            "player_game": pick.player_game,
-            "league": LEAGUE_CODE_MAP.get(pick.game_league.league.name, pick.game_league.league.name),
-            "pick_type": PICK_TYPE_CODE.get(pick.pick_type, pick.pick_type),
-            "games_played": games_played,
-            "total_points": total_points,
-        })
-
-    teams_sorted = sorted(teams, key=lambda x: x["total_points"], reverse=True)[:20]
-    worst_teams = [dict(t) for t in sorted(teams, key=lambda x: x["total_points"])[:20]]
-
-    _add_ranks_and_prizes(selected_game, teams_sorted, worst_teams)
+    teams, teams_to_lose, batches = [], [], {}
+    if selected_game:
+        batches = game_batches(selected_game)
+        teams, teams_to_lose = _ranked_teams(selected_game, batches)
+        prizes = _team_prizes(get_awards(selected_game, batches))
+        names = _players_by_id(selected_game)
+        for team in teams + teams_to_lose:
+            _describe_team(team, prizes, names)
 
     ctx.update({
-        "batch": max(league_latest_batch.values(), key=lambda b: b.taken_at) if league_latest_batch else None,
-        "teams": teams_sorted,
-        "worst_teams": worst_teams,
+        "teams": teams,
+        "teams_to_lose": teams_to_lose,
+        "latest_time": _latest_time(selected_game, batches),
     })
-    return render(request, "season/towin.html", ctx)
-
-
-def season_teams_to_lose(request):
-    sel = get_group_and_game_selection(request.user, request)
-    ctx = _base_ctx(sel)
-    selected_game = sel["selected_game"]
-
-    league_latest_batch = get_latest_batches_map()
-    if not league_latest_batch:
-        ctx.update({"teams": [], "worst_teams": [], "batch": None})
-        return render(request, "season/tolose.html", ctx)
-
-    picks = PlayerPick.objects.filter(
-        game_league__game=selected_game,
-        pick_type=PickType.LOSE,
-    ).select_related(
-        "player_game__user", "team", "game_league", "game_league__league"
-    ) if selected_game else PlayerPick.objects.none()
-
-    teams = []
-    for pick in picks:
-        batch = league_latest_batch.get(pick.game_league.league_id)
-        if not batch:
-            continue
-        row = pick.team.standings_rows.filter(batch=batch).first()
-        games_played = row.played if row else 0
-        # Apply points-per-game adjustment for EPL lose picks
-        # EPL plays 38 games vs 46 -- adjust: points / 38 * 46
-        league_name = pick.game_league.league.name
-        season_games = pick.game_league.league.season_games
-        if row and league_name == "Premier League" and season_games > 0:
-            total_points = (Decimal(str(row.pure_points)) / Decimal("38")) * Decimal("46")
-        else:
-            total_points = Decimal(str(row.pure_points)) if row else Decimal("0")
-
-        teams.append({
-            "pick_id": pick.id,
-            "team": pick.team,
-            "player_game": pick.player_game,
-            "league": LEAGUE_CODE_MAP.get(pick.game_league.league.name, pick.game_league.league.name),
-            "pick_type": "L",
-            "games_played": games_played,
-            "total_points": total_points,
-        })
-
-    teams_sorted = sorted(teams, key=lambda x: x["total_points"])[:15]
-    worst_teams = [dict(t) for t in sorted(teams, key=lambda x: x["total_points"], reverse=True)[:15]]
-
-    _add_ranks_and_prizes(selected_game, teams_sorted, worst_teams)
-
-    ctx.update({
-        "batch": max(league_latest_batch.values(), key=lambda b: b.taken_at) if league_latest_batch else None,
-        "teams": teams_sorted,
-        "worst_teams": worst_teams,
-    })
-    return render(request, "season/tolose.html", ctx)
+    return render(request, "season/team_rankings.html", ctx)
 
 
 def season_by_league(request):
@@ -276,126 +202,186 @@ def season_by_league(request):
     player_games = sel["player_games"]
 
     if not selected_game:
-        ctx.update({"batch": None, "league_data": {}})
+        ctx.update({"latest_time": None, "league_data": {}})
         return render(request, "season/byleagues.html", ctx)
 
     batches = game_batches(selected_game)
     scores = get_scores(selected_game, batches)
+    places = get_league_places(scores)
+    prizes = {
+        (award.league.id, award.recipient.id): award.prize_value
+        for award in get_awards(selected_game, batches)
+        if award.prize_pool.category == PrizeCategory.LEAGUE_WINNER
+        and award.league and award.recipient
+    }
     league_data = {}
-    leagues = [gl.league for gl in selected_game.game_leagues.select_related("league")]
-    for league in leagues:
+    for league in _game_leagues(selected_game):
         rows = [
-            (pg.user.username, scores[pg.id][league.id])
+            (pg, scores[pg.id][league.id])
             for pg in player_games.select_related("user")
             if league.id in scores.get(pg.id, {})
         ]
         if rows:
             league_data[league.name] = {
-                username: {"total_points": e["points"], "games_played": e["played"]}
-                for username, e in sorted(rows, key=lambda r: -r[1]["points"])
+                pg.user.username: {
+                    "player_game": pg,
+                    "place": places[pg.id][league.id],
+                    "total_points": e["points"],
+                    "games_played": e["played"],
+                    "prize": prizes.get((league.id, pg.id)),
+                }
+                for pg, e in sorted(rows, key=lambda r: -r[1]["points"])
             }
 
-    latest_batch = max(
-        (batches[lg.id] for lg in leagues if lg.id in batches),
-        key=lambda b: b.taken_at, default=None,
-    )
-    ctx.update({"batch": latest_batch, "league_data": league_data})
+    ctx.update({
+        "latest_time": _latest_time(selected_game, batches),
+        "league_data": league_data,
+    })
     return render(request, "season/byleagues.html", ctx)
 
 
 def season_my_teams(request):
+    """The user's own teams in detail, then everybody's."""
     sel = get_group_and_game_selection(request.user, request)
     ctx = _base_ctx(sel)
     selected_game = sel["selected_game"]
-    player_games = sel["player_games"]
+    if not selected_game:
+        ctx.update({"picks_data": [], "squads": []})
+        return render(request, "season/myteams.html", ctx)
 
-    league_batches = get_latest_batches_map()
-    user = request.user
+    batches = game_batches(selected_game)
+    totals = add_up_leagues(get_scores(selected_game, batches))
+    prizes = _team_prizes(get_awards(selected_game, batches))
+    handicaps = {
+        (h.game_league_id, h.team_id): h.points
+        for h in Handicap.objects.filter(game_league__game=selected_game)
+    }
+    points = {
+        s["pick"].id: s["points"] for s in get_pick_scores(selected_game, batches)
+    }
+    rows = {
+        (r.batch.league_id, r.team_id): r
+        for r in StandingsRow.objects.filter(
+            batch__in=batches.values(), team__picks__game_league__game=selected_game,
+        ).select_related("batch").distinct()
+    }
 
-    picks = PlayerPick.objects.filter(
-        player_game__user=user,
-        player_game__in=player_games,
-    ).select_related("player_game__game", "team", "game_league__league")
-
-    picks_data = []
-    places = {}  # per game, as a user can be in several
-    for pick in picks:
-        game_id = pick.player_game.game_id
-        if game_id not in places:
-            places[game_id] = get_league_places(
-                get_scores(pick.player_game.game, league_batches)
-            )
+    squads = {
+        pg_id: {
+            "player_game": pg, "teams": [],
+            "points": totals.get(pg_id, {}).get("points"),
+        }
+        for pg_id, pg in _players_by_id(selected_game).items()
+    }
+    type_order = [PickType.WIN, PickType.HANDICAP, PickType.LOSE]
+    for pick in PlayerPick.objects.filter(
+        game_league__game=selected_game
+    ).select_related("team", "game_league__league").order_by("pick_number", "id"):
         league = pick.game_league.league
-        batch = league_batches.get(league.id)
-        row = pick.team.standings_rows.filter(batch=batch).first() if batch else None
-
-        pure_points = row.pure_points if row else 0
-        played = row.played if row else 0
-        hcp = pick.team.handicaps.filter(game_league=pick.game_league).first()
-        our_points = pure_points
-        if pick.pick_type == PickType.HANDICAP and hcp:
-            our_points += round(hcp.points * played / league.season_games, 2)
-
-        picks_data.append({
-            "pick_number": pick.pick_number,
+        row = rows.get((league.id, pick.team_id))
+        squad = squads[pick.player_game_id]["teams"]
+        squad.append({
+            "round": len(squad) + 1,
             "team": pick.team,
-            "pick_type": pick.pick_type[0].upper(),
-            "league": league.name,
+            "league_id": league.id,
+            "league": LEAGUE_CODE_MAP.get(league.name, league.code),
+            "pick_type": PICK_TYPE_CODE.get(pick.pick_type, pick.pick_type),
+            "type_order": type_order.index(pick.pick_type),
             "position": row.position if row else None,
-            "played": played,
+            "played": row.played if row else 0,
             "won": row.wins if row else 0,
             "drawn": row.draws if row else 0,
             "lost": row.losses if row else 0,
-            "pure_points": pure_points,
-            "our_points": our_points,
-            "handicap": hcp.points if hcp else 0,
-            "league_rank": places[game_id].get(pick.player_game_id, {}).get(league.id),
+            "our_points": points.get(pick.id, Decimal("0")),
+            "handicap": (
+                handicaps.get((pick.game_league_id, pick.team_id))
+                if pick.pick_type == PickType.HANDICAP else None
+            ),
+            "prize": prizes.get(pick.id, 0),
         })
 
-    ctx["picks_data"] = picks_data
+    order = {lg.id: i for i, lg in enumerate(_game_leagues(selected_game))}
+    for squad in squads.values():
+        squad["teams"].sort(key=lambda t: (order.get(t["league_id"], 99), t["type_order"]))
+    ctx.update({
+        "picks_data": next(
+            (s["teams"] for s in squads.values()
+             if s["player_game"].user_id == request.user.id), [],
+        ),
+        "squads": sorted(
+            (s for s in squads.values() if s["teams"]),
+            key=lambda s: -(s["points"] or 0),
+        ),
+        "latest_time": _latest_time(selected_game, batches),
+    })
     return render(request, "season/myteams.html", ctx)
+
+
+def season_form(request):
+    """Every picked team's last few games, most points gained first."""
+    sel = get_group_and_game_selection(request.user, request)
+    ctx = _base_ctx(sel)
+    selected_game = sel["selected_game"]
+
+    teams, table = [], []
+    if selected_game:
+        players = _players_by_id(selected_game)
+        teams = match_form(selected_game, game_batches(selected_game))[1]
+        table = form_table(players.values(), teams) if teams else []
+        teams.sort(key=lambda t: (-t["points"], t["pick"].team.name))
+        for team in teams:
+            _describe_team(team, {}, players)
+            team["matches"] = team["matches"][::-1]  # latest on the right
+    ctx.update({"teams": teams, "table": table, "last_games": LAST_GAMES})
+    return render(request, "season/form.html", ctx)
 
 
 def season_monthly(request):
     sel = get_group_and_game_selection(request.user, request)
     ctx = _base_ctx(sel)
     selected_game = sel["selected_game"]
-    player_games = sel["player_games"]
 
-    month_scores_now = []
+    table, months = [], []
     if selected_game:
-        so_far = current_month_scores(selected_game, get_latest_batches_map())
-        month_scores_now = sorted([
-            {
-                "player_game_id": pg.id,
-                "username": pg.user.username,
-                "total_points": so_far[pg.id]["points"],
-            }
-            for pg in player_games.select_related("user") if pg.id in so_far
-        ], key=lambda x: x["total_points"], reverse=True)
+        awards = [a for a in get_awards(selected_game) if a.awarded_for_month]
+        won = {}   # (year, month) -> awards
+        for award in awards:
+            month = award.awarded_for_month
+            won.setdefault((month.year, month.month), []).append(award)
 
-    previous_winners = []
-    if selected_game:
-        for pw in (
-            PrizePayout.objects
-            .filter(
-                prize_pool__game=selected_game,
-                prize_pool__category=PrizeCategory.MONTH_WINNER,
-                recipient__isnull=False,
-            )
-            .select_related("recipient__user", "prize_pool__game")
-            .order_by("-awarded_for_month")
-        ):
-            num_players = pw.prize_pool.game.players.count()
-            previous_winners.append({
-                "awarded_for_month": pw.awarded_for_month,
-                "recipient": pw.recipient,
-                "amount": pw.calculate_prize(num_players - 1),
+        if selected_game.status != Game.Status.FINISHED:
+            scores = current_month_picks(selected_game, game_batches(selected_game))
+            if scores:
+                table = form_table(_players_by_id(selected_game).values(), scores)
+                money = {
+                    p["player_game"].id: p["net"]
+                    for p in player_totals(selected_game, awards)
+                }
+                for row in table:
+                    row["money"] = money[row["player_game"].id]
+
+        today = localdate()
+        year = min(won)[0] if won else today.year
+        first_month = min(won)[1] if won else today.month
+        if first_month < 7:  # the season began the summer before
+            year -= 1
+        for number in (8, 9, 10, 11, 12, 1, 2, 3, 4, 5):
+            key = (year if number >= 8 else year + 1, number)
+            months.append({
+                "date": date(*key, 1),
+                "awards": won.get(key, []),
+                "leaders": [
+                    r for r in table if r["total"] == table[0]["total"]
+                ] if key == (today.year, today.month) and any(
+                    r["won_played"] or r["lost_played"] for r in table
+                ) else [],
             })
 
     ctx.update({
-        "current_month_scores": month_scores_now,
-        "previous_winners": previous_winners,
+        "table": {
+            "title": f"{localdate():%B} so far", "rows": table,
+        } if table else None,
+        "months": months,
     })
     return render(request, "season/monthly.html", ctx)
 
@@ -404,7 +390,6 @@ def prize_summary(request):
     sel = get_group_and_game_selection(request.user, request)
     ctx = _base_ctx(sel)
     selected_game = sel["selected_game"]
-    player_games = sel["player_games"]
 
     grouped = OrderedDict((k, []) for k in CATEGORY_NAMES.values())
 
@@ -446,17 +431,151 @@ def prize_summary(request):
 # Helpers
 # -------------------------------------------------------
 
-def _add_ranks_and_prizes(game, best, worst):
-    """Number the best and worst teams, and add what each wins or pays."""
-    values = {}
-    for award in get_awards(game) if game else []:
+def _game_leagues(game):
+    """The game's leagues, top division first."""
+    order = list(LEAGUE_CODE_MAP)
+    return sorted(
+        (gl.league for gl in game.game_leagues.select_related("league")),
+        key=lambda lg: (order.index(lg.name) if lg.name in order else 99, lg.name),
+    )
+
+
+def _latest_time(game, batches):
+    if not game:
+        return None
+    ids = {lg.id for lg in _game_leagues(game)}
+    return max((b.taken_at for i, b in batches.items() if i in ids), default=None)
+
+
+def _players_by_id(game):
+    return {pg.id: pg for pg in game.players.select_related("user")}
+
+
+def _player_colours(game):
+    """Player game id -> colour number, the same on every page."""
+    if not game:
+        return {}
+    ids = game.players.order_by("id").values_list("id", flat=True)
+    return {pg_id: i % PLAYER_COLOURS + 1 for i, pg_id in enumerate(ids)}
+
+
+def _heat(place, count):
+    """Colour for a place: green for 1st, through to red for last."""
+    if not place or count < 2:
+        return ""
+    if place == 1:
+        return "first"
+    if place == count:
+        return "last"
+    return "high" if place <= count / 2 else "low"
+
+
+def _league_ladders(leagues, scores, players, rows):
+    """
+    Each league's players, placed by points like the main ladder. All leagues
+    share one scale, so they can be compared with each other.
+    """
+    totals = {
+        league.id: sorted(
+            ((scores[p["player_game"].id][league.id]["points"], p["player_game"])
+             for p in players if league.id in scores[p["player_game"].id]),
+            key=lambda x: -x[0],
+        )
+        for league in leagues
+    }
+    every = [points for found in totals.values() for points, _ in found]
+    if not every:
+        return []
+    return [
+        {
+            "name": league.name,
+            "players": [
+                {"player_game": pg, "points": points, "row": row}
+                for (points, pg), row in zip(totals[league.id], spread(
+                    [points for points, _ in totals[league.id]],
+                    rows, max(every), min(every),
+                ))
+            ],
+        }
+        for league in leagues
+    ]
+
+
+def _ranked_teams(game, batches):
+    """(teams to win, teams to lose) from get_team_scores(), best first."""
+    teams = get_team_scores(game, batches)
+    to_win = [t for t in teams if t["pick"].pick_type != PickType.LOSE]
+    to_lose = [t for t in teams if t["pick"].pick_type == PickType.LOSE]
+    to_win.sort(key=lambda t: (-t["points"], t["pick"].team.name))
+    to_lose.sort(key=lambda t: (t["points"], t["pick"].team.name))
+    for found in (to_win, to_lose):
+        for team in found:
+            team["place"] = 1 + next(
+                i for i, t in enumerate(found) if t["points"] == team["points"]
+            )
+    return to_win, to_lose
+
+
+def _team_prizes(awards):
+    """PlayerPick id -> what the team wins, or pays if negative."""
+    prizes = {}
+    for award in awards:
         if award.winning_pick:
             pick_id = award.winning_pick.id
-            values[pick_id] = values.get(pick_id, 0) + award.prize_value
-    for teams, sign in ((best, 1), (worst, -1)):
-        for idx, t in enumerate(teams, 1):
-            t["rank"] = idx
-            t["prize"] = max(sign * values.get(t["pick_id"], 0), 0)
+            prizes[pick_id] = prizes.get(pick_id, 0) + award.prize_value
+    return prizes
+
+
+def _describe_team(team, prizes, players):
+    """Add what the team lists show to an entry with a "pick"."""
+    pick = team["pick"]
+    league = pick.game_league.league
+    team.update({
+        "team": pick.team,
+        "player_game": players[pick.player_game_id],
+        "league": LEAGUE_CODE_MAP.get(league.name, league.code),
+        "pick_type": PICK_TYPE_CODE.get(pick.pick_type, pick.pick_type),
+        "prize": prizes.get(pick.id, 0),
+    })
+
+
+def _my_summary(user, game, batches, players):
+    """How the user's season is going, or None if there is nothing to say yet."""
+    me = next((p for p in players if p["player_game"].user_id == user.id), None)
+    if not me:
+        return None
+    others = [p["total_points"] for p in players if p is not me]
+    gap = None
+    if others:
+        # Behind the leader, or ahead of whoever is next
+        gap = abs(max(others) - me["total_points"])
+
+    # Each team's place among all the teams to win, or all the teams to lose
+    mine = []
+    to_win, to_lose = _ranked_teams(game, batches)
+    if not any(t["played"] for t in to_win + to_lose):
+        return None
+    for kind, teams in (("win", to_win), ("lose", to_lose)):
+        for team in teams:
+            if team["pick"].player_game_id == me["player_game"].id:
+                mine.append({
+                    "team": team["pick"].team, "kind": kind,
+                    "place": team["place"], "count": len(teams),
+                    "share": team["place"] / len(teams),
+                })
+    mine.sort(key=lambda t: t["share"])
+
+    season_games = sum(
+        league_games if pick_type != PickType.LOSE else -league_games
+        for pick_type, league_games in PlayerPick.objects.filter(
+            player_game=me["player_game"]
+        ).values_list("pick_type", "game_league__league__season_games")
+    )
+    return {
+        "me": me, "gap": gap, "season_games": season_games,
+        "best": mine[0] if mine else None,
+        "worst": mine[-1] if len(mine) > 1 else None,
+    }
 
 
 @login_required

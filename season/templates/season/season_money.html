@@ -1,10 +1,8 @@
-{% extends "base.html" %}
-{% load static %}
+{% extends "season/_season_base.html" %}
 {% load dict_extras %}
-{% block content %}
-{% include "season/_season_header.html" %}
+{% block season %}
 
-<h3 class="mt-3">Money Summary</h3>
+<h3>Money Summary</h3>
 
 {% if player_totals %}
 <p class="text-muted small mb-1">
@@ -22,7 +20,7 @@
         </thead>
         <tbody>
             {% for p in player_totals %}
-            <tr {% if user == p.player_game.user %}class="table-info" {% endif %}>
+            <tr {% if user == p.player_game.user %}class="season-me" {% endif %}>
                 <td>{{ p.username }}</td>
                 <td>&pound;{{ p.won|floatformat:2 }}</td>
                 <td>&pound;{{ p.paid|floatformat:2 }}</td>
@@ -50,7 +48,7 @@
         <tbody>
             {% for it in items %}
             {% if it.recipient and user == it.recipient.user %}
-            <tr class="table-info">
+            <tr class="season-me">
                 {% else %}
             <tr>
                 {% endif %}
