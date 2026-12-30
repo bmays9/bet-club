@@ -89,6 +89,21 @@ def add_up_leagues(scores):
     }
 
 
+def get_league_places(scores):
+    """{player_game_id: {league_id: place}} from get_scores(). Ties share a place."""
+    by_league = {}
+    for leagues in scores.values():
+        for league_id, entry in leagues.items():
+            by_league.setdefault(league_id, []).append(entry["points"])
+    return {
+        pg_id: {
+            league_id: 1 + sum(p > entry["points"] for p in by_league[league_id])
+            for league_id, entry in leagues.items()
+        }
+        for pg_id, leagues in scores.items()
+    }
+
+
 def get_team_scores(game, batches):
     """
     Every picked team with its games played and the points used to rank it:

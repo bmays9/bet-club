@@ -1,6 +1,7 @@
 # season/management/commands/update_season_scores.py
 from django.core.management.base import BaseCommand
-from django.db.models import Sum, Max
+from django.db import transaction
+from django.db.models import Max
 import decimal
 
 from season.models import (
@@ -12,6 +13,8 @@ from season.models import (
 class Command(BaseCommand):
     help = "Update PlayerScoreSnapshot for the latest standings batches."
 
+    # All or nothing, so a failure can't leave a league without scores
+    @transaction.atomic
     def handle(self, *args, **options):
         # --- Get latest batch per league ---
         latest_batches = (

@@ -61,25 +61,6 @@ def get_group_and_game_selection(user, request):
     }
 
 
-def get_latest_batch_ids():
-    """
-    Returns a list of the latest StandingsBatch IDs, one per league.
-    """
-    latest_batches = (
-        StandingsBatch.objects.values("league_id")
-        .annotate(latest_taken_at=Max("taken_at"))
-    )
-    batch_ids = []
-    for row in latest_batches:
-        b = StandingsBatch.objects.filter(
-            league_id=row["league_id"],
-            taken_at=row["latest_taken_at"],
-        ).first()
-        if b:
-            batch_ids.append(b.id)
-    return batch_ids
-
-
 def get_latest_batches_map():
     """
     Returns a dict of {league_id: latest_batch_object}

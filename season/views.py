@@ -1,12 +1,11 @@
 # season/views.py
 from .models import (
-    PlayerScoreSnapshot, StandingsRow, PlayerPick, PickType,
+    StandingsRow, PlayerPick, PickType,
     Handicap, StandingsBatch, PrizePool, PrizePayout,
     PrizeCategory, PlayerGame, Game, GameLeague, League, Team,
 )
 from .utils.season_helpers import (
     get_group_and_game_selection,
-    get_latest_batch_ids,
     get_latest_batches_map,
 )
 from collections import OrderedDict
@@ -15,7 +14,6 @@ from decimal import Decimal
 from django.shortcuts import render, redirect
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
-from django.db.models import Sum, Max
 from django.utils.timezone import now
 from season.prize_config import (
     TEAMS_TO_WIN_BEST, TEAMS_TO_WIN_WORST,
@@ -24,8 +22,9 @@ from season.prize_config import (
     OVERALL_LOSER_PENALTIES,
 )
 from season.services.create_game import create_season_game
-from season.services.money import get_awards, player_totals
+from season.services.money import game_batches, get_awards, player_totals
 from season.services.monthly import MonthNotReady, current_month_scores, month_scores
+from season.services.scoring import add_up_leagues, get_league_places, get_scores
 from groups.models import UserGroup
 
 CATEGORY_NAMES = {
@@ -108,52 +107,36 @@ def season_overall(request):
         ctx.update({"overall": [], "league_ranks": {}, "latest_time": None})
         return render(request, "season/season_overall.html", ctx)
 
-    # Latest batch IDs filtered to leagues in this game
-    game_league_ids = GameLeague.objects.filter(
-        game=selected_game
-    ).values_list("league_id", flat=True)
-
-    batch_ids = get_latest_batch_ids()
-    # Further filter to only batches for leagues in this game
-    batch_ids = list(
-        StandingsBatch.objects.filter(
-            id__in=batch_ids,
-            league_id__in=game_league_ids,
-        ).values_list("id", flat=True)
-    )
-
-    snaps = PlayerScoreSnapshot.objects.filter(
-        batch_id__in=batch_ids,
-        player_game__in=player_games,
-    ).select_related("player_game__user", "game_league__league")
-
-    overall = (
-        snaps.values("player_game_id", "player_game__user__username")
-        .annotate(total=Sum("league_total_points"))
-        .order_by("-total")
-    )
+    batches = game_batches(selected_game)
+    scores = get_scores(selected_game, batches)
+    league_places = get_league_places(scores)
+    totals = add_up_leagues(scores)
+    leagues = {
+        gl.league_id: gl.league
+        for gl in selected_game.game_leagues.select_related("league")
+    }
 
     league_ranks = {}
-    for snap in snaps:
-        username = snap.player_game.user.username
-        league_name = snap.game_league.league.name
-        league_ranks.setdefault(username, {})[league_name] = snap.league_rank
-
-    latest_time = (
-        StandingsBatch.objects.filter(id__in=batch_ids)
-        .aggregate(latest=Max("taken_at"))["latest"]
-    )
-
-    net_totals = {p["username"]: p["net"] for p in player_totals(selected_game)}
-
     overall_list = []
-    for snap in overall:
-        username = snap["player_game__user__username"]
+    for player in player_totals(selected_game):
+        pg_id = player["player_game"].id
+        if pg_id not in totals:
+            continue
+        league_ranks[player["username"]] = {
+            leagues[league_id].name: place
+            for league_id, place in league_places[pg_id].items()
+        }
         overall_list.append({
-            "username": username,
-            "total_points": snap["total"],
-            "net_total": net_totals.get(username, Decimal("0.00")),
+            "username": player["username"],
+            "total_points": totals[pg_id]["points"],
+            "net_total": player["net"],
         })
+    overall_list.sort(key=lambda p: p["total_points"], reverse=True)
+
+    latest_time = max(
+        (b.taken_at for league_id, b in batches.items() if league_id in leagues),
+        default=None,
+    )
 
     ctx.update({
         "overall": overall_list,
@@ -291,34 +274,29 @@ def season_by_league(request):
     selected_game = sel["selected_game"]
     player_games = sel["player_games"]
 
-    batch_ids = get_latest_batch_ids()
-    if not batch_ids:
+    if not selected_game:
         ctx.update({"batch": None, "league_data": {}})
         return render(request, "season/byleagues.html", ctx)
 
-    snaps = (
-        PlayerScoreSnapshot.objects
-        .filter(batch_id__in=batch_ids, player_game__in=player_games)
-        .select_related("player_game__user", "game_league__league")
-    )
-
+    batches = game_batches(selected_game)
+    scores = get_scores(selected_game, batches)
     league_data = {}
-    for snap in snaps:
-        league_name = snap.game_league.league.name
-        username = snap.player_game.user.username
-        entry = league_data.setdefault(league_name, {})
-        player_entry = entry.setdefault(username, {"total_points": Decimal("0")})
-        player_entry["total_points"] += snap.league_total_points
+    leagues = [gl.league for gl in selected_game.game_leagues.select_related("league")]
+    for league in leagues:
+        rows = [
+            (pg.user.username, scores[pg.id][league.id])
+            for pg in player_games.select_related("user")
+            if league.id in scores.get(pg.id, {})
+        ]
+        if rows:
+            league_data[league.name] = {
+                username: {"total_points": e["points"], "games_played": e["played"]}
+                for username, e in sorted(rows, key=lambda r: -r[1]["points"])
+            }
 
-    for league_name in league_data:
-        league_data[league_name] = dict(
-            sorted(league_data[league_name].items(),
-                   key=lambda x: x[1]["total_points"], reverse=True)
-        )
-
-    latest_batch = (
-        StandingsBatch.objects.filter(id__in=batch_ids)
-        .order_by("-taken_at").first()
+    latest_batch = max(
+        (batches[lg.id] for lg in leagues if lg.id in batches),
+        key=lambda b: b.taken_at, default=None,
     )
     ctx.update({"batch": latest_batch, "league_data": league_data})
     return render(request, "season/byleagues.html", ctx)
@@ -330,17 +308,22 @@ def season_my_teams(request):
     selected_game = sel["selected_game"]
     player_games = sel["player_games"]
 
-    batch_ids = get_latest_batch_ids()
     league_batches = get_latest_batches_map()
     user = request.user
 
     picks = PlayerPick.objects.filter(
         player_game__user=user,
         player_game__in=player_games,
-    ).select_related("player_game", "team", "game_league__league")
+    ).select_related("player_game__game", "team", "game_league__league")
 
     picks_data = []
+    places = {}  # per game, as a user can be in several
     for pick in picks:
+        game_id = pick.player_game.game_id
+        if game_id not in places:
+            places[game_id] = get_league_places(
+                get_scores(pick.player_game.game, league_batches)
+            )
         league = pick.game_league.league
         batch = league_batches.get(league.id)
         row = pick.team.standings_rows.filter(batch=batch).first() if batch else None
@@ -351,12 +334,6 @@ def season_my_teams(request):
         our_points = pure_points
         if pick.pick_type == PickType.HANDICAP and hcp:
             our_points += round(hcp.points * played / league.season_games, 2)
-
-        snap = (
-            pick.player_game.score_snapshots
-            .filter(game_league__league=league, batch=batch)
-            .first()
-        ) if batch else None
 
         picks_data.append({
             "pick_number": pick.pick_number,
@@ -371,7 +348,7 @@ def season_my_teams(request):
             "pure_points": pure_points,
             "our_points": our_points,
             "handicap": hcp.points if hcp else 0,
-            "league_rank": snap.league_rank if snap else None,
+            "league_rank": places[game_id].get(pick.player_game_id, {}).get(league.id),
         })
 
     ctx["picks_data"] = picks_data

@@ -422,8 +422,28 @@ class SeasonPrizeTests(TestCase):
         self.assertContains(money, "Games")
         self.assertContains(monthly, "November 2026")
 
+    def test_league_without_saved_scores_still_counts(self):
+        # The live main page had no Premier League: its newest table was saved,
+        # but the step that saves each player's scores for it hadn't been done
+        for league in self.leagues:
+            self.table(league, at(10, 31), 12, [10, 2, 1, 5, 5, 5, 4, 4, 4])
+        call_command("update_season_scores", stdout=StringIO())
+        self.table(self.leagues[0], at(11, 7), 13, [10, 2, 2, 5, 5, 6, 4, 4, 4])
+
+        self.client.force_login(self.users[0])
+        main = self.client.get(reverse("season_overall")).context
+        self.assertEqual(main["league_ranks"]["ann"], {"Premier League": 1, "Championship": 1})
+        overall = {a.recipient.user.username: a.points for a in get_awards(self.game)
+                   if a.prize_pool.category == "overall"}
+        self.assertEqual({p["username"]: p["total_points"] for p in main["overall"]}, overall)
+        leagues = self.client.get(reverse("season_by_league")).context["league_data"]
+        self.assertEqual(leagues["Premier League"]["ann"]["games_played"], 13)
+        mine = self.client.get(reverse("season_my_teams")).context["picks_data"]
+        self.assertEqual({p["league_rank"] for p in mine}, {1})
+
     def test_pages_before_any_tables(self):
         self.client.force_login(self.users[0])
         for name in ("season_overall", "season_money", "season_monthly",
-                     "season_teams_to_win", "season_teams_to_lose"):
+                     "season_teams_to_win", "season_teams_to_lose",
+                     "season_by_league", "season_my_teams"):
             self.assertEqual(self.client.get(reverse(name)).status_code, 200)
