@@ -80,27 +80,6 @@ def get_latest_batch_ids():
     return batch_ids
 
 
-def get_month_start_batch_ids():
-    """
-    Returns list of the latest month-end StandingsBatch IDs, one per league.
-    """
-    month_batches = (
-        StandingsBatch.objects
-        .filter(is_month_end=True)
-        .values("league_id")
-        .annotate(latest_taken_at=Max("taken_at"))
-    )
-    month_batch_ids = []
-    for row in month_batches:
-        b = StandingsBatch.objects.filter(
-            league_id=row["league_id"],
-            taken_at=row["latest_taken_at"],
-        ).first()
-        if b:
-            month_batch_ids.append(b.id)
-    return month_batch_ids
-
-
 def get_latest_batches_map():
     """
     Returns a dict of {league_id: latest_batch_object}

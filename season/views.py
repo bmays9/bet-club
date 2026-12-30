@@ -8,7 +8,6 @@ from .utils.season_helpers import (
     get_group_and_game_selection,
     get_latest_batch_ids,
     get_latest_batches_map,
-    get_month_start_batch_ids,
 )
 from calendar import monthrange, month_name
 from collections import OrderedDict
@@ -26,6 +25,9 @@ from season.prize_config import (
     OVERALL_LOSER_PENALTIES,
 )
 from season.services.create_game import create_season_game
+from season.services.money import player_totals, prize_value
+from season.services.monthly import MonthNotReady, current_month_scores, month_scores
+from season.services.scoring import add_up_leagues, get_scores
 from groups.models import UserGroup
 
 CATEGORY_ORDER = [
@@ -154,27 +156,21 @@ def season_overall(request):
         .aggregate(latest=Max("taken_at"))["latest"]
     )
 
-    # Player net totals via custom queryset
-    players = PlayerGame.objects.with_net_total(game=selected_game)
-    player_map = {pg.user.username: pg for pg in players}
+    net_totals = {p["username"]: p["net"] for p in player_totals(selected_game)}
 
     overall_list = []
     for snap in overall:
         username = snap["player_game__user__username"]
-        pg = player_map.get(username)
         overall_list.append({
             "username": username,
             "total_points": snap["total"],
-            "total_payouts": getattr(pg, "total_payouts", 0),
-            "total_fees": getattr(pg, "total_fees", 0),
-            "net_total": getattr(pg, "money_total", 0),
+            "net_total": net_totals.get(username, Decimal("0.00")),
         })
 
     ctx.update({
         "overall": overall_list,
         "league_ranks": league_ranks,
         "latest_time": latest_time,
-        "players": players,
     })
     return render(request, "season/season_overall.html", ctx)
 
@@ -414,36 +410,17 @@ def season_monthly(request):
     selected_game = sel["selected_game"]
     player_games = sel["player_games"]
 
-    batch_ids = get_latest_batch_ids()
-    month_start_batch_ids = get_month_start_batch_ids()
-
-    if not batch_ids:
-        ctx.update({"current_month_scores": [], "previous_winners": []})
-        return render(request, "season/monthly.html", ctx)
-
-    latest_totals = (
-        PlayerScoreSnapshot.objects
-        .filter(batch_id__in=batch_ids, player_game__in=player_games)
-        .values("player_game_id", "player_game__user__username")
-        .annotate(total_points=Sum("league_total_points"))
-    )
-
-    prev_totals_map = {
-        row["player_game_id"]: row["total_points"]
-        for row in PlayerScoreSnapshot.objects
-        .filter(batch_id__in=month_start_batch_ids, player_game__in=player_games)
-        .values("player_game_id")
-        .annotate(total_points=Sum("league_total_points"))
-    }
-
-    current_month_scores = sorted([
-        {
-            "player_game_id": row["player_game_id"],
-            "username": row["player_game__user__username"],
-            "total_points": row["total_points"] - prev_totals_map.get(row["player_game_id"], 0),
-        }
-        for row in latest_totals
-    ], key=lambda x: x["total_points"], reverse=True)
+    month_scores_now = []
+    if selected_game:
+        so_far = current_month_scores(selected_game, get_latest_batches_map())
+        month_scores_now = sorted([
+            {
+                "player_game_id": pg.id,
+                "username": pg.user.username,
+                "total_points": so_far[pg.id]["points"],
+            }
+            for pg in player_games.select_related("user") if pg.id in so_far
+        ], key=lambda x: x["total_points"], reverse=True)
 
     previous_winners = []
     if selected_game:
@@ -465,7 +442,7 @@ def season_monthly(request):
             })
 
     ctx.update({
-        "current_month_scores": current_month_scores,
+        "current_month_scores": month_scores_now,
         "previous_winners": previous_winners,
     })
     return render(request, "season/monthly.html", ctx)
@@ -493,12 +470,14 @@ def prize_summary(request):
         .filter(prize_pool__game=selected_game)
         .select_related(
             "prize_pool", "prize_pool__league",
-            "recipient__user", "winning_pick__team",
+            "recipient__user", "winning_pick__team__league",
+            "winning_pick__game_league",
         )
         # Positive amounts (prizes) first, negative (penalties) last
         # Within each group, order by rank
         .order_by("prize_pool__category", "-amount", "rank")
     )
+    games_played = _games_played_lookup(selected_game)
 
     for payout in payouts_qs:
         raw_cat = (payout.prize_pool.category or "").lower().strip()
@@ -507,33 +486,6 @@ def prize_summary(request):
             normalized = "Leagues"
         if normalized is None:
             normalized = getattr(payout.prize_pool, "name", raw_cat) or "Other"
-
-        try:
-            if payout.entry_fee_per_player and num_players:
-                # Per-player prize: fee * (num_players - 1)
-                prize_value = payout.entry_fee_per_player * Decimal(str(max(num_players - 1, 1)))
-            elif (payout.prize_pool.category == "overall"
-                  and payout.rank == 1
-                  and (not payout.amount or payout.amount == 0)):
-                # Overall winner: dynamically sum all penalty amounts
-                prize_value = PrizePayout.objects.filter(
-                    prize_pool=payout.prize_pool,
-                    rank__gt=1,
-                    amount__lt=0,
-                ).aggregate(
-                    total=__import__("django.db.models", fromlist=["Sum"]).Sum("amount")
-                )["total"] or Decimal("0")
-                prize_value = abs(prize_value)
-            elif payout.recipient and payout.amount:
-                # Settled row -- keep sign (negative = penalty, positive = prize)
-                prize_value = payout.amount
-            elif payout.amount is not None:
-                # Config row -- keep sign
-                prize_value = payout.amount
-            else:
-                prize_value = None
-        except Exception:
-            prize_value = None
 
         # Skip monthly config rows (no recipient, no awarded_for_month)
         # Only show settled monthly rows where a winner was assigned
@@ -549,8 +501,9 @@ def prize_summary(request):
             "recipient": payout.recipient,
             "winning_pick": payout.winning_pick,
             "league": payout.prize_pool.league,
+            "games": games_played(payout),
             "points": payout.points,
-            "prize_value": prize_value,
+            "prize_value": prize_value(payout, payouts_qs, num_players),
         }
         if normalized not in grouped:
             grouped[normalized] = []
@@ -569,16 +522,17 @@ def prize_summary(request):
         item["month"] = month_name[closing_date.month] if closing_date else None
 
     category_columns = {
-        "Overall": ["rank", "player", "points", "prize_value"],
-        "Leagues": ["prize_pool", "player", "points", "prize_value"],
-        "Teams to Win": ["rank", "player", "winning_pick", "league", "type", "points", "prize_value"],
-        "Teams to Lose": ["rank", "player", "winning_pick", "league", "points", "prize_value"],
-        "Monthly": ["month", "player", "points", "prize_value"],
+        "Overall": ["rank", "player", "games", "points", "prize_value"],
+        "Leagues": ["prize_pool", "player", "games", "points", "prize_value"],
+        "Teams to Win": ["rank", "player", "winning_pick", "league", "type", "games", "points", "prize_value"],
+        "Teams to Lose": ["rank", "player", "winning_pick", "league", "games", "points", "prize_value"],
+        "Monthly": ["month", "player", "games", "points", "prize_value"],
     }
 
     ctx.update({
         "grouped_payouts": grouped,
         "num_players": num_players,
+        "player_totals": player_totals(selected_game),
         "category_columns": category_columns,
     })
     return render(request, "season/season_money.html", ctx)
@@ -587,6 +541,44 @@ def prize_summary(request):
 # -------------------------------------------------------
 # Helpers
 # -------------------------------------------------------
+
+def _games_played_lookup(game):
+    """
+    Returns a function giving the games played behind a prize row's points:
+    one team's games for a team prize, otherwise the player's teams to win and
+    handicap teams minus their teams to lose.
+    """
+    batches = get_latest_batches_map()
+    scores = get_scores(game, batches)
+    totals = add_up_leagues(scores)
+    team_games = {
+        (r.batch.league_id, r.team_id): r.played
+        for r in StandingsRow.objects.filter(
+            batch__in=batches.values()
+        ).select_related("batch")
+    }
+    months = {}
+
+    def lookup(payout):
+        pick, player = payout.winning_pick, payout.recipient_id
+        if not player:
+            return None
+        if pick:
+            return team_games.get((pick.game_league.league_id, pick.team_id))
+        month = payout.awarded_for_month
+        if month:
+            if month not in months:
+                try:
+                    months[month] = month_scores(game, month)
+                except MonthNotReady:
+                    months[month] = {}
+            return months[month].get(player, {}).get("played")
+        if payout.prize_pool.league_id:
+            return scores.get(player, {}).get(payout.prize_pool.league_id, {}).get("played")
+        return totals.get(player, {}).get("played")
+
+    return lookup
+
 
 def _get_prize_pool(game, category):
     if not game:

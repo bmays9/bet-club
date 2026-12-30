@@ -98,10 +98,9 @@ def maybe_update():
         print("[UPDATER] golf update failed:")
         traceback.print_exc()
 
-    # --- Season monthly prize: check if a calendar month just ended ---
+    # --- Season monthly prize: record the winner once a month's results are in ---
     try:
-        from season.utils.season_helpers import should_mark_month_end
-        if should_mark_month_end(timezone.now()):
-            call_command("finalise_monthly_winners", verbosity=0)
-    except Exception as e:
-        logger.error(f"[season] monthly prize check failed: {e}")
+        call_command("finalise_monthly_winners", verbosity=0)
+    except Exception:
+        print("[UPDATER] finalise_monthly_winners failed:")
+        traceback.print_exc()
