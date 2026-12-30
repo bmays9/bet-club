@@ -3,7 +3,7 @@ from django.core.management.base import BaseCommand
 from django.utils import timezone
 
 from season.models import Game, PrizePayout
-from season.services.money import player_totals, prize_value
+from season.services.money import get_awards, player_totals
 from season.services.monthly import (
     MonthNotReady, month_payouts, next_month, previous_month,
 )
@@ -30,7 +30,7 @@ class Command(BaseCommand):
 
         payouts = list(
             PrizePayout.objects.filter(prize_pool__game=game)
-            .select_related("prize_pool", "recipient__user", "winning_pick__team")
+            .select_related("prize_pool", "recipient__user")
             .order_by("prize_pool__category", "prize_pool_id", "rank", "id")
         )
         pool_id = None
@@ -40,13 +40,17 @@ class Command(BaseCommand):
                 out(f"\n[{p.prize_pool.category}] {p.prize_pool.name}"
                     f"{'' if p.prize_pool.active else ' (inactive)'}")
             out(f"  rank={p.rank} amount={p.amount} per_player={p.entry_fee_per_player} "
-                f"month={p.awarded_for_month} worth={prize_value(p, payouts, players)} "
-                f"player={p.recipient.user.username if p.recipient else None} "
-                f"team={p.winning_pick.team.name if p.winning_pick else None} "
-                f"points={p.points}")
+                f"month={p.awarded_for_month} "
+                f"player={p.recipient.user.username if p.recipient else None}")
 
         out("\nIf the season ended now:")
-        totals = player_totals(game)
+        awards = get_awards(game)
+        for a in awards:
+            if a.recipient:
+                team = f" ({a.winning_pick.team.name})" if a.winning_pick else ""
+                out(f"  {a.prize_pool.name} {a.rank}{a.month}{team}: "
+                    f"{a.recipient.user.username} {a.points} pts {a.prize_value:+.2f}")
+        totals = player_totals(game, awards)
         for t in totals:
             out(f"  {t['username']}: won {t['won']:.2f}, paid {t['paid']:.2f}, "
                 f"total {t['net']:.2f}")

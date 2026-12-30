@@ -10,14 +10,15 @@ CASH_SETTLEMENT_PREFIX = "Cash settlement:"
 GOLF_REFUND_PREFIX = "Golf Pot Refund"
 
 
-def apply_batch(group, entrants=None, winners=None, entry_fee=Decimal("0"), prize_pool=Decimal("0"), description="Game", amounts=None):
+def apply_batch(group, entrants=None, winners=None, entry_fee=Decimal("0"), prize_pool=Decimal("0"), description="Game", amounts=None, charges=None):
     """
     Process entrants (debits) + winners (credits) in a single atomic batch.
     Creates a BankTransactionBatch, individual transactions, updates balances,
     and posts a summary BankMessage to the group.
 
     Winners share prize_pool equally, unless amounts (user -> Decimal) says what
-    each of them gets.
+    each of them gets. Entrants all pay entry_fee, unless charges
+    (user -> Decimal) says what each of them pays.
     """
     entrants = entrants or []
     winners = winners or []
@@ -27,16 +28,17 @@ def apply_batch(group, entrants=None, winners=None, entry_fee=Decimal("0"), priz
 
         # 1. Deduct entry fees
         for user in entrants:
+            fee = charges[user] if charges is not None else entry_fee
             balance_obj, _ = BankBalance.objects.select_for_update().get_or_create(
                 user=user, group=group, defaults={"balance": 0}
             )
-            balance_obj.balance -= entry_fee
+            balance_obj.balance -= fee
             balance_obj.save()
 
             BankTransaction.objects.create(
                 user=user,
                 transaction_type=BankTransaction.DEBIT,
-                amount=entry_fee,
+                amount=fee,
                 batch=batch,
                 balance_after=balance_obj.balance,
             )
@@ -77,11 +79,17 @@ def apply_batch(group, entrants=None, winners=None, entry_fee=Decimal("0"), priz
 
         # 3. Create a message for the group
         entrants_str = ", ".join([u.username for u in entrants]) if entrants else "None"
+        if charges is not None:
+            fee_line = "Paid in: " + (
+                ", ".join(f"{u.username} (£{charges[u]:.2f})" for u in entrants) or "None"
+            )
+        else:
+            fee_line = f"Entry fee: £{entry_fee:.2f}"
         winners_str = ", ".join([f"{u.username} (+£{payouts[u]:.2f})" for u in payouts]) if payouts else "None"
 
         message_text = (
             f"💰 {description} | Processed\n"
-            f"Entry fee: £{entry_fee:.2f}\n"
+            f"{fee_line}\n"
             f"Entrants: {entrants_str}\n"
             f"Prize pool: £{prize_pool:.2f}\n"
             f"Winners: {winners_str}"
@@ -110,7 +118,7 @@ def summarise_batch(batch, viewer=None):
     players = {}
     wins = []
     payer_ids = set()
-    fee = Decimal("0")
+    fees = set()
 
     for t in transactions:
         row = players.setdefault(t.user_id, {
@@ -126,7 +134,7 @@ def summarise_batch(batch, viewer=None):
         else:
             row["change"] -= t.amount
             payer_ids.add(t.user_id)
-            fee = t.amount
+            fees.add(t.amount)
         row["after"] = t.balance_after
 
     for row in players.values():
@@ -141,7 +149,8 @@ def summarise_batch(batch, viewer=None):
     return {
         "wins": wins,
         "payer_count": len(payer_ids),
-        "fee": fee,
+        # None when the players paid different amounts
+        "fee": max(fees, default=Decimal("0")) if len(fees) < 2 else None,
         # Winners also paid in, so the fee was an entry fee (not a charge)
         "is_entry": bool(wins) and all(w["user"].id in payer_ids for w in wins),
         # Money moved, but nobody won anything

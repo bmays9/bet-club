@@ -6,14 +6,13 @@ A winner is only recorded here. The bank is settled once, at the end of the
 season, by finalise_season.
 """
 from datetime import datetime, timedelta
-from decimal import Decimal, ROUND_DOWN
 
 from django.db import transaction
 from django.utils import timezone
 
 from score_predict.models import Fixture
 from season.models import PrizeCategory, PrizePayout, PrizePool, StandingsBatch
-from season.services.scoring import PENNY, add_up_leagues, get_scores
+from season.services.scoring import add_up_leagues, get_scores, split_money
 from updater.models import EXCLUDED_STATUS_CODES, pending_result_fixtures
 
 FINISHED = 100
@@ -24,6 +23,10 @@ FLAGGED_TABLE_GRACE = timedelta(days=7)
 
 class MonthNotReady(Exception):
     """The month can't be awarded (yet). The message says why."""
+
+
+class NothingToAward(MonthNotReady):
+    """There is no prize to give for this month, now or later."""
 
 
 def next_month(month):
@@ -93,19 +96,20 @@ def current_month_scores(game, latest_batches):
     return add_up_leagues(get_scores(game, latest_batches, since))
 
 
-def month_scores(game, month):
+def month_scores(game, month, season_over=False):
     """
     Points and games in a finished month, per player game id.
     Raises MonthNotReady if results or league tables are missing.
+    season_over: don't wait for the calendar month to end.
     """
-    if timezone.localdate() < next_month(month):
+    if timezone.localdate() < next_month(month) and not season_over:
         raise MonthNotReady("the month is not over")
 
     leagues = _game_leagues(game)
     if not any(
         _month_fixtures(lg, month).filter(status_code=FINISHED).exists() for lg in leagues
     ):
-        raise MonthNotReady("no finished matches that month")
+        raise NothingToAward("no finished matches that month")
 
     end, start = {}, {}
     for league in leagues:
@@ -123,29 +127,22 @@ def month_scores(game, month):
     return add_up_leagues(get_scores(game, end, start))
 
 
-def _split(total, ways):
-    """Split an amount equally, giving any odd pennies to the first shares."""
-    share = (total / ways).quantize(PENNY, rounding=ROUND_DOWN)
-    pennies = int((total - share * ways) / PENNY)
-    return [share + (PENNY if i < pennies else 0) for i in range(ways)]
-
-
-def month_payouts(game, month):
+def month_payouts(game, month, season_over=False):
     """PrizePayout rows (not saved) for a month's winner, or winners if tied."""
     month = month.replace(day=1)
     pool = PrizePool.objects.filter(
         game=game, category=PrizeCategory.MONTH_WINNER, active=True
     ).first()
     if not pool:
-        raise MonthNotReady("no active monthly prize")
+        raise NothingToAward("no active monthly prize")
 
     if pool.payouts.filter(
         awarded_for_month__year=month.year, awarded_for_month__month=month.month,
         recipient__isnull=False,
     ).exists():
-        raise MonthNotReady("already awarded")
+        raise NothingToAward("already awarded")
 
-    scores = month_scores(game, month)
+    scores = month_scores(game, month, season_over)
     if not scores:
         raise MonthNotReady("no picks to score")
     best = max(s["points"] for s in scores.values())
@@ -171,19 +168,19 @@ def month_payouts(game, month):
             prize_pool=pool, recipient=pg, amount=share,
             awarded_for_month=month, points=best,
         )
-        for pg, share in zip(winners, _split(total, len(winners)))
+        for pg, share in zip(winners, split_money(total, len(winners)))
     ]
 
 
 @transaction.atomic
-def award_month(game, month):
+def award_month(game, month, season_over=False):
     """Record a month's winner. Raises MonthNotReady if there is nothing to do."""
     # Only one web worker at a time, so a month can't be awarded twice
     list(
         PrizePool.objects.select_for_update()
         .filter(game=game, category=PrizeCategory.MONTH_WINNER)
     )
-    payouts = month_payouts(game, month)
+    payouts = month_payouts(game, month, season_over)
     for payout in payouts:
         payout.save()
     return payouts

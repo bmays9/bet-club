@@ -6,10 +6,12 @@ from zoneinfo import ZoneInfo
 
 from django.contrib.auth.models import User
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import TestCase
 from django.urls import reverse
 
-from bank.models import BankTransactionBatch
+from bank.models import BankBalance, BankMessage, BankTransactionBatch
+from bank.services import summarise_batch
 from groups.models import UserGroup
 from score_predict.models import Fixture
 
@@ -19,6 +21,7 @@ from .models import (
 )
 from .services.create_game import create_season_game
 from .services.draft import sync_overall_penalties
+from .services.money import get_awards, player_totals
 
 LONDON = ZoneInfo("Europe/London")
 
@@ -186,6 +189,99 @@ class SeasonPrizeTests(TestCase):
         self.monthly(at(9, 1))
         self.assertEqual(self.awards().get().recipient.user.username, "ann")
 
+    # -- Ties -----------------------------------------------------------
+
+    def held(self, category):
+        """[(username, rank, amount)] for one kind of prize."""
+        return [(a.recipient.user.username, a.rank, a.prize_value)
+                for a in get_awards(self.game) if a.prize_pool.category == category]
+
+    def test_first_and_second_share_both_amounts(self):
+        # ann and bob level, cat behind
+        for league in self.leagues:
+            self.table(league, at(10, 31), 12, [6, 6, 1, 5, 5, 5, 4, 4, 4])
+        self.assertEqual(self.held("overall"), [
+            ("ann", "1=", Decimal("15")),   # 50 for first, -20 for second
+            ("bob", "1=", Decimal("15")),
+            ("cat", "3", Decimal("-30")),
+        ])
+        # cat pays 10 a league, shared by the two winners
+        self.assertEqual(self.held("league_total")[:2], [
+            ("ann", "1=", Decimal("5")), ("bob", "1=", Decimal("5"))])
+        self.assertEqual(sum(t["net"] for t in player_totals(self.game)), 0)
+
+    def test_tie_running_past_the_last_paid_place(self):
+        # Every team to lose is level: 30+20+10 and the penalties cancel out
+        for league in self.leagues:
+            League.objects.filter(id=league.id).update(name=f"League {league.id}")
+            self.table(league, at(10, 31), 12, [9, 8, 7, 5, 5, 5, 4, 4, 4])
+        lose = self.held("teams_to_lose")
+        self.assertEqual(len(lose), 12)
+        self.assertEqual({v for _, _, v in lose}, {Decimal("10"), Decimal("-10")})
+        self.assertEqual(sum(t["net"] for t in player_totals(self.game)), 0)
+
+    def test_nobody_holds_a_prize_before_a_ball_is_kicked(self):
+        for league in self.leagues:
+            self.table(league, at(8, 1), 0, [0] * 9)
+        self.assertFalse(any(a.recipient for a in get_awards(self.game)))
+
+    # -- End of season --------------------------------------------------
+
+    def finish_season(self):
+        for league, games in zip(self.leagues, (38, 46)):
+            self.match(league, at(8, 22, 15))
+            self.table(league, at(8, 22, 18), 1, [1, 0, 0, 0, 0, 0, 0, 0, 0])
+            self.match(league, at(5, 9, 15, 2027))
+            self.table(league, at(5, 9, 18, 2027), games, [20, 20, 9, 12, 12, 12, 8, 7, 6])
+
+    def finalise(self, now, answer="y", **options):
+        out = StringIO()
+        with mock.patch("django.utils.timezone.now", return_value=now), \
+                mock.patch("builtins.input", return_value=answer):
+            call_command("finalise_season", game_id=self.game.id, stdout=out, **options)
+        return out.getvalue()
+
+    def test_season_end_pays_what_the_money_page_shows(self):
+        self.finish_season()
+        now = at(5, 10, year=2027)
+        self.finalise(now, dry_run=True)
+        self.finalise(now, answer="n")
+        self.assertFalse(self.awards().exists())
+        self.assertFalse(BankTransactionBatch.objects.exists())
+
+        self.finalise(now)
+        self.assertEqual(self.awards().count(), 2)  # August and May
+        nets = {t["username"]: t["net"] for t in player_totals(Game.objects.get())}
+        balances = {b.user.username: b.balance for b in BankBalance.objects.all()}
+        self.assertEqual(balances, {u: n for u, n in nets.items() if n})
+        self.assertEqual(sum(balances.values()), 0)
+        self.assertEqual(Game.objects.get().status, "finished")
+        summary = summarise_batch(BankMessage.objects.get().batch)
+        self.assertEqual({r["user"].username: r["change"]
+                          for c in summary["columns"] for r in c}, balances)
+        self.client.force_login(self.users[0])
+        self.assertEqual(self.client.get("/").status_code, 200)
+
+        # Next season's tables don't change a finished game, or pay it twice
+        for league in self.leagues:
+            self.table(league, at(8, 20, year=2027), 1, [0, 0, 1, 0, 0, 0, 0, 0, 0])
+        self.assertEqual(
+            {t["username"]: t["net"] for t in player_totals(Game.objects.get())}, nets)
+        with self.assertRaisesMessage(CommandError, "already finished"):
+            self.finalise(now)
+
+    def test_season_end_refuses_when_not_ready_or_unbalanced(self):
+        self.finish_season()
+        now = at(5, 10, year=2027)
+        PrizePayout.objects.filter(prize_pool__name="Teams to Win -- Best", rank=1).update(amount=99)
+        with self.assertRaisesMessage(CommandError, "don't add up"):
+            self.finalise(now, force=True)
+        self.table(self.leagues[0], at(5, 10, 1, 2027), 37, [1] * 9)
+        with self.assertRaisesMessage(CommandError, "not 38"):
+            self.finalise(now)
+        self.assertFalse(BankTransactionBatch.objects.exists())
+        self.assertFalse(self.awards().exists())
+
     # -- Pages ----------------------------------------------------------
 
     def test_main_page_and_money_page_agree(self):
@@ -198,6 +294,8 @@ class SeasonPrizeTests(TestCase):
             money = self.client.get(reverse("season_money"))
             monthly = self.client.get(reverse("season_monthly"))
             call_command("season_prize_check", stdout=StringIO())
+            towin = self.client.get(reverse("season_teams_to_win"))
+        self.assertEqual([t["prize"] for t in towin.context["teams"][:6]], [40, 30, 20, 10, 5, 0])
 
         nets = {p["username"]: p["net_total"] for p in main.context["overall"]}
         totals = {p["username"]: p for p in money.context["player_totals"]}
@@ -210,21 +308,22 @@ class SeasonPrizeTests(TestCase):
             expected = Decimal("0")
             for category, items in rows.items():
                 for it in items:
-                    if it["recipient"].user.username == username:
-                        expected += it["prize_value"]
+                    if it.recipient.user.username == username:
+                        expected += it.prize_value
                     elif category in ("Leagues", "Monthly"):
-                        expected -= it["prize_value"] / 2
+                        expected -= it.prize_value / 2
             self.assertEqual(nets[username], expected, username)
 
         # Games: two leagues of 18 played, win + handicap - lose = 18 each
-        self.assertEqual(rows["Overall"][0]["games"], 36)
-        self.assertEqual(rows["Leagues"][0]["games"], 18)
-        self.assertEqual(rows["Teams to Win"][0]["games"], 18)
-        self.assertEqual(rows["Monthly"][0]["games"], 10)
+        self.assertEqual(rows["Overall"][0].games, 36)
+        self.assertEqual(rows["Leagues"][0].games, 18)
+        self.assertEqual(rows["Teams to Win"][0].games, 18)
+        self.assertEqual(rows["Monthly"][0].games, 10)
         self.assertContains(money, "Games")
         self.assertContains(monthly, "November 2026")
 
     def test_pages_before_any_tables(self):
         self.client.force_login(self.users[0])
-        for name in ("season_overall", "season_money", "season_monthly"):
+        for name in ("season_overall", "season_money", "season_monthly",
+                     "season_teams_to_win", "season_teams_to_lose"):
             self.assertEqual(self.client.get(reverse(name)).status_code, 200)

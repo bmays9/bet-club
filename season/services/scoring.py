@@ -87,3 +87,39 @@ def add_up_leagues(scores):
         }
         for pg_id, leagues in scores.items()
     }
+
+
+def get_team_scores(game, batches):
+    """
+    Every picked team with its games played and the points used to rank it:
+    [{"pick", "points", "played"}]
+
+    Handicap teams get their handicap in proportion to games played. Teams
+    picked to win or lose have Premier League points scaled up from 38 games
+    to 46, so they compare with the other leagues.
+    """
+    picks, handicaps, rows = _load(game, batches)
+    teams = []
+    for pick in picks:
+        league = pick.game_league.league
+        row = rows.get((league.id, pick.team_id))
+        if not row:
+            continue
+        points, _ = _pick_score(pick, row, handicaps)
+        points = abs(points) if pick.pick_type == PickType.LOSE else points
+        if pick.pick_type != PickType.HANDICAP and league.name == "Premier League":
+            points = points * 46 / 38
+        teams.append({
+            "pick": pick, "points": points.quantize(PENNY), "played": row.played,
+        })
+    return teams
+
+
+def split_money(total, ways):
+    """Split an amount equally to the penny. Odd pennies go to the first shares."""
+    pennies = int((abs(total) / PENNY).to_integral_value())
+    sign = -1 if total < 0 else 1
+    return [
+        sign * PENNY * (pennies // ways + (1 if i < pennies % ways else 0))
+        for i in range(ways)
+    ]

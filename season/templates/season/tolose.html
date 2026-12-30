@@ -33,7 +33,7 @@
                 <td>{{ pick.total_points|floatformat:0 }}</td>
                 <td class="{% if pick.prize > 0 %}table-success{% endif %}">
                     {% if pick.prize > 0 %}
-                    £{{ pick.prize|floatformat:0 }}
+                    £{{ pick.prize|floatformat:2 }}
                     {% else %}
 
                     {% endif %}
@@ -70,7 +70,7 @@
                 <td>{{ pick.total_points|floatformat:0 }}</td>
                 <td class="{% if pick.prize > 0 %}table-danger{% endif %}">
                     {% if pick.prize > 0 %}
-                    - £{{ pick.prize|floatformat:0 }}
+                    - £{{ pick.prize|floatformat:2 }}
                     {% else %}
 
                     {% endif %}
