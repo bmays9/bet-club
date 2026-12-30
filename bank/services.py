@@ -6,12 +6,18 @@ from .models import BankBalance, BankTransaction, BankTransactionBatch, BankMess
 # Start of the batch description for real-money payments between two players
 CASH_SETTLEMENT_PREFIX = "Cash settlement:"
 
+# Start of the batch description when a golf rollover pot is given back
+GOLF_REFUND_PREFIX = "Golf Pot Refund"
 
-def apply_batch(group, entrants=None, winners=None, entry_fee=Decimal("0"), prize_pool=Decimal("0"), description="Game"):
+
+def apply_batch(group, entrants=None, winners=None, entry_fee=Decimal("0"), prize_pool=Decimal("0"), description="Game", amounts=None):
     """
     Process entrants (debits) + winners (credits) in a single atomic batch.
     Creates a BankTransactionBatch, individual transactions, updates balances,
     and posts a summary BankMessage to the group.
+
+    Winners share prize_pool equally, unless amounts (user -> Decimal) says what
+    each of them gets.
     """
     entrants = entrants or []
     winners = winners or []
@@ -50,6 +56,8 @@ def apply_batch(group, entrants=None, winners=None, entry_fee=Decimal("0"), priz
                 if remainder > 0:
                     payout += Decimal("0.01")
                     remainder -= Decimal("0.01")
+                if amounts is not None:
+                    payout = amounts[user]
 
                 balance_obj, _ = BankBalance.objects.select_for_update().get_or_create(
                     user=user, group=group, defaults={"balance": 0}
@@ -136,7 +144,10 @@ def summarise_batch(batch, viewer=None):
         "fee": fee,
         # Winners also paid in, so the fee was an entry fee (not a charge)
         "is_entry": bool(wins) and all(w["user"].id in payer_ids for w in wins),
-        "is_cash": batch.description.startswith(CASH_SETTLEMENT_PREFIX),
+        # Money moved, but nobody won anything
+        "is_transfer": batch.description.startswith(
+            (CASH_SETTLEMENT_PREFIX, GOLF_REFUND_PREFIX)
+        ),
         "viewer": next((r for r in rows if r["is_viewer"]), None),
         # Long lists are split so wide screens can show them side by side
         "columns": [c for c in (rows[:half], rows[half:]) if c],

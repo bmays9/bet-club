@@ -124,7 +124,7 @@
                         <span class="badge bg-primary ms-1">You</span>
                         {% endif %}
                     </td>
-                    <td class="text-end fw-bold">
+                    <td class="text-end fw-bold text-nowrap">
                         {% if balance.balance >= 0 %}
                         <span class="text-success">&pound;{{ balance.balance|floatformat:2 }}</span>
                         {% else %}
@@ -134,6 +134,26 @@
                 </tr>
                 {% endfor %}
             </tbody>
+            {% if golf_pots %}
+            <tfoot>
+                {% for pot in golf_pots %}
+                <tr class="table-warning">
+                    <td>⛳</td>
+                    <td>
+                        <a href="{% url 'golf_pots' %}?group={{ selected_group.id }}" class="fw-bold">{{ pot.name }}</a>
+                        <div class="text-muted small">
+                            {% if pot.current_game %}
+                            Up for grabs in <a href="{% url 'golf_game_detail' pot.current_game.id %}">{{ pot.current_game.event.name }}</a>
+                            {% else %}
+                            Golf fines held for a later tournament
+                            {% endif %}
+                        </div>
+                    </td>
+                    <td class="text-end fw-bold text-nowrap">{{ pot.balance|gbp }}</td>
+                </tr>
+                {% endfor %}
+            </tfoot>
+            {% endif %}
         </table>
     </div>
     {% else %}

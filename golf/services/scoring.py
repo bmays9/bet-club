@@ -12,9 +12,12 @@ from decimal import Decimal, ROUND_DOWN
 from django.db import transaction
 
 from golf.models import (
-    GolfGame, DraftPick, GolferScore, EventEntry, RolloverPot, GolfGameResult,
+    GolfGame, DraftPick, GolferScore, EventEntry, GolfPot, GolfGameResult,
 )
 from bank.services import apply_batch
+from golf.services.pots import (
+    get_eligible_ids, lock_pot_for_settlement, update_pot_after_game,
+)
 
 
 CUT_ROUND = 2  # cut determined after round 2
@@ -150,12 +153,12 @@ def build_standings(game):
 
 
 def get_secondary_pot(game, fines):
-    """This game's fines plus whatever the group has rolled over from earlier events."""
+    """This game's fines, plus the rollover pot it is playing for."""
     if game.status == GolfGame.Status.FINISHED:
         won = sum(r.secondary_pot_won for r in game.results.all())
         return won or fines
-    rollover = RolloverPot.objects.filter(group=game.group).first()
-    return fines + (rollover.balance if rollover else Decimal("0.00"))
+    pot = game.pot
+    return fines + (pot.balance if pot and pot.status == GolfPot.Status.OPEN else 0)
 
 
 # ---------------------------------------------
@@ -230,7 +233,9 @@ def settle_game(game):
        player is eliminated.
     3. Tournament winner pot (secondary_pot in the code) -> whoever picked the
        tournament winner, even if they are eliminated from the main pot.
-       It rolls over only if nobody picked the winner.
+       If nobody picked the winner, the fines become a rollover pot, or join
+       the one this game was playing for. A winner also takes that rollover
+       pot if they had already entered a tournament with it (services/pots.py).
     4. GolfGameResult rows (used for the next draft order), then FINISHED.
     """
     # Lock the row: the live site can run more than one updater at once
@@ -286,10 +291,10 @@ def settle_game(game):
             )
 
     # -- 3. Tournament winner pot ----------------------------------------------
-    # The group's RolloverPot is the only record of rolled-over money.
-    # game.rollover_amount is a copy of it, so it must not be added as well.
-    rollover, _ = RolloverPot.objects.select_for_update().get_or_create(group=game.group)
-    secondary_pot = sum(r["fines"] for r in rows) + rollover.balance
+    fines_by_user = {r["entry"].user: r["fines"] for r in rows}
+    fines = sum(fines_by_user.values())
+    pot = lock_pot_for_settlement(game)
+    in_play = pot.balance if pot else Decimal("0.00")
 
     winning_picks = list(
         DraftPick.objects.filter(game=game, is_tournament_winner=True)
@@ -297,33 +302,28 @@ def settle_game(game):
     )
     secondary_winners = list({p.game_entry.user for p in winning_picks})
 
-    if secondary_winners and secondary_pot > 0:
-        names = ", ".join(p.golfer.full_name for p in winning_picks)
+    eligible = get_eligible_ids(pot) if pot else set()
+    pot_winners = [u for u in secondary_winners if u.id in eligible]
+    names = ", ".join(p.golfer.full_name for p in winning_picks)
+
+    if secondary_winners and fines > 0:
         apply_batch(
             group=game.group,
             winners=secondary_winners,
-            prize_pool=secondary_pot,
+            prize_pool=fines,
             description=(
                 f"Golf Tournament Winner Pot - {game.event.name} "
                 f"(picked {names})"
             ),
         )
-        rollover.balance = Decimal("0.00")
-    else:
-        rollover.balance = secondary_pot
-    rollover.last_event = game.event
-    rollover.save()
-
-    next_game = (
-        GolfGame.objects
-        .filter(group=game.group, status=GolfGame.Status.OPEN)
-        .exclude(id=game.id)
-        .order_by("event__start_date")
-        .first()
-    )
-    if next_game:
-        next_game.rollover_amount = rollover.balance
-        next_game.save(update_fields=["rollover_amount"])
+    if pot_winners:
+        apply_batch(
+            group=game.group,
+            winners=pot_winners,
+            prize_pool=in_play,
+            description=f"Golf Rollover Pot - {pot.name}, won at {game.event.name}",
+        )
+    update_pot_after_game(game, pot, fines_by_user, bool(secondary_winners), pot_winners)
 
     # -- 4. Results, then finished -------------------------------------
     def share(pot, users, user):
@@ -340,13 +340,17 @@ def settle_game(game):
                 "final_rank": entry.final_rank,
                 "final_score": entry.final_score,
                 "main_pot_won": share(main_pot, winners, entry.user),
-                "secondary_pot_won": share(secondary_pot, secondary_winners, entry.user),
+                "secondary_pot_won": (
+                    share(fines, secondary_winners, entry.user)
+                    + share(in_play, pot_winners, entry.user)
+                ),
                 "fines_paid": row["fines"],
             },
         )
 
+    game.rollover_amount = in_play
     game.status = GolfGame.Status.FINISHED
-    game.save(update_fields=["status"])
+    game.save(update_fields=["status", "rollover_amount"])
     return True
 
 

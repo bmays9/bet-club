@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% load bank_money %}
+{% block content %}
+
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-2 gap-2">
+        <h2 class="mb-0">Golf Pots</h2>
+        <form method="get" class="d-flex align-items-center gap-2">
+            <label for="group-select" class="text-muted small mb-0">Group:</label>
+            <select name="group" id="group-select" class="form-select form-select-sm w-auto"
+                    onchange="this.form.submit()">
+                {% for g in user_groups %}
+                <option value="{{ g.id }}" {% if g == group %}selected{% endif %}>{{ g.name }}</option>
+                {% endfor %}
+            </select>
+        </form>
+    </div>
+    <p class="text-muted small">
+        When nobody picks the tournament winner, the missed cut fines become a pot.
+        The first time you play for a pot you can only win that tournament's fines.
+        After that you can win it all.
+    </p>
+
+    {% for msg in messages %}
+    <div class="alert alert-{% if msg.tags == 'error' %}danger{% else %}{{ msg.tags }}{% endif %}">{{ msg }}</div>
+    {% endfor %}
+
+    {% for pot in pots %}
+    <div class="card mb-3 {% if pot.is_open %}border-warning{% endif %}">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <div>
+                <strong>{{ pot.name }}</strong>
+                <div class="text-muted small">
+                    {% if not pot.is_open %}
+                    {{ pot.outcome }}
+                    {% elif pot.current_game %}
+                    Up for grabs in <a href="{% url 'golf_game_detail' pot.current_game.id %}">{{ pot.current_game.event.name }}</a>
+                    {% else %}
+                    Held for a later tournament
+                    {% endif %}
+                </div>
+            </div>
+            <span class="fs-5 fw-bold text-nowrap {% if not pot.is_open %}text-muted{% endif %}">{{ pot.balance|gbp }}</span>
+        </div>
+        <div class="card-body py-2">
+
+            {% if pot.is_open and pot.unrecorded > 0 %}
+            {% if can_manage %}
+            <form method="post" action="{% url 'golf_record_pot' pot.id %}" class="mb-3">
+                {% csrf_token %}
+                <p class="small mb-2">
+                    <strong>Who paid into this pot?</strong>
+                    Enter what each player paid, adding up to {{ pot.unrecorded|gbp }}.
+                    Enter 0 for anyone who played but had no fines, and leave the rest blank.
+                    You can't change this later.
+                </p>
+                <div class="row g-2">
+                    {% for member in members %}
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small mb-0" for="amount-{{ pot.id }}-{{ member.id }}">{{ member.username }}</label>
+                        <input type="number" step="0.01" min="0" class="form-control form-control-sm"
+                               id="amount-{{ pot.id }}-{{ member.id }}" name="amount_{{ member.id }}">
+                    </div>
+                    {% endfor %}
+                </div>
+                <button type="submit" class="btn btn-sm btn-warning mt-2">Save who paid</button>
+            </form>
+            {% else %}
+            <p class="small text-muted mb-2">
+                {{ group.created_by.username }} needs to record who paid into this pot before it can be played for.
+            </p>
+            {% endif %}
+            {% endif %}
+
+            {% if pot.players %}
+            <table class="table table-sm small-font mb-2">
+                <thead class="table-light">
+                    <tr>
+                        <th>{% if pot.is_open %}Can win this pot{% else %}Player{% endif %}</th>
+                        <th class="text-end">Paid in</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for player, paid in pot.players %}
+                    <tr {% if player == request.user %}class="table-info"{% endif %}>
+                        <td>{{ player.username }}{% if player == request.user %} <span class="badge bg-primary">You</span>{% endif %}</td>
+                        <td class="text-end">{{ paid|gbp }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            <details class="small mb-2">
+                <summary>History</summary>
+                <ul class="mb-0">
+                    {% for step in pot.history %}
+                    <li>{{ step.name }}: {{ step.players }} player{{ step.players|pluralize }}, {% if step.added > 0 %}{{ step.added|gbp }} added{% else %}pot not won{% endif %}</li>
+                    {% endfor %}
+                    {% if not pot.is_open %}<li>{{ pot.outcome }}, {{ pot.closed_at|date:"d M Y" }}</li>{% endif %}
+                </ul>
+            </details>
+            {% endif %}
+
+            {% if can_manage and pot.is_open and not pot.current_game and not pot.unrecorded %}
+            <form method="post" action="{% url 'golf_refund_pot' pot.id %}">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-sm btn-outline-danger"
+                        onclick="return confirm('Close this pot and give each player back what they paid in? This cannot be undone.')">
+                    Close and refund
+                </button>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+    {% empty %}
+    <p class="text-muted">No golf pots yet.</p>
+    {% endfor %}
+</div>
+{% endblock %}

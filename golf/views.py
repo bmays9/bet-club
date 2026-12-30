@@ -3,18 +3,23 @@ from django.http import Http404
 from django.shortcuts import render, get_object_or_404, redirect
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
-from django.utils import timezone
+from django.urls import reverse
 from django.utils.timezone import now
 from datetime import date, timedelta
+from decimal import Decimal, InvalidOperation
 
 from golf.models import (
     GolfEvent, EventEntry, GolferScore, UserOrder,
-    GolfGame, GolfGameEntry, DraftSlot, DraftPick, RolloverPot,
-    GolfGameResult,
+    GolfGame, GolfGameEntry, DraftSlot, DraftPick,
+    GolfGameResult, GolfPot,
 )
 from golf.forms import CreateGolfGameForm
 from golf.services.draft import (
     submit_pick, get_available_golfers, get_best_available_for_player
+)
+from golf.services.pots import (
+    PotError, assign_pot, can_choose_pot, can_manage_pots, describe_pot_for_game,
+    describe_pots, get_open_pots, get_pot_game, record_contributors, refund_pot,
 )
 from golf.services.scoring import build_standings, get_secondary_pot
 from golf.utils import maybe_fetch_golf_events
@@ -207,6 +212,105 @@ def join_golf_game(request, game_id):
 
 
 # ---------------------------------------------
+# Rollover pots
+# ---------------------------------------------
+
+@login_required
+def set_game_pot(request, game_id):
+    """Choose which rollover pot, if any, a game plays for."""
+    game = get_object_or_404(GolfGame, id=game_id)
+    if request.method == "POST":
+        pot_id = request.POST.get("pot", "")
+        if not can_manage_pots(request.user, game.group):
+            messages.error(request, "Only the group's creator can choose the rollover pot.")
+        elif pot_id and not pot_id.isdigit():
+            messages.error(request, "Please choose a pot from the list.")
+        else:
+            try:
+                pot = assign_pot(game, int(pot_id) if pot_id else None)
+            except PotError as error:
+                messages.error(request, str(error))
+            else:
+                messages.success(
+                    request,
+                    f"{game.event.name} now plays for the {pot.name}." if pot
+                    else f"{game.event.name} has no rollover pot."
+                )
+    return redirect("golf_game_detail", game_id=game.id)
+
+
+@login_required
+def golf_pots(request):
+    """Every pot in a group: amount, who paid in, who can win it, and history."""
+    user_groups = request.user.joined_groups.all()
+    group_id = request.GET.get("group", "")
+    group = (
+        get_object_or_404(user_groups, id=group_id) if group_id.isdigit()
+        else user_groups.first()
+    )
+    return render(request, "golf/pots.html", {
+        "user_groups": user_groups,
+        "group": group,
+        "pots": describe_pots(group) if group else [],
+        "can_manage": bool(group) and can_manage_pots(request.user, group),
+        "members": group.members.order_by("username") if group else [],
+    })
+
+
+def _get_managed_pot(request, pot_id):
+    pot = get_object_or_404(GolfPot, id=pot_id, group__in=request.user.joined_groups.all())
+    if not can_manage_pots(request.user, pot.group):
+        raise PotError("Only the group's creator can do that.")
+    return pot
+
+
+def _pots_page(group_id=None):
+    url = reverse("golf_pots")
+    return redirect(f"{url}?group={group_id}" if group_id else url)
+
+
+@login_required
+def record_pot_contributors(request, pot_id):
+    if request.method != "POST":
+        return _pots_page()
+    pot = None
+    try:
+        pot = _get_managed_pot(request, pot_id)
+        amounts = {}
+        for member in pot.group.members.all():
+            value = request.POST.get(f"amount_{member.id}", "").strip()
+            if not value:
+                continue  # blank means they never entered
+            try:
+                amount = Decimal(value)
+                valid = 0 <= amount < 1000000 and amount == amount.quantize(Decimal("0.01"))
+            except InvalidOperation:
+                valid = False
+            if not valid:
+                raise PotError(f"Please enter a valid amount for {member.username}.")
+            amounts[member] = amount
+        record_contributors(pot.id, pot.group, amounts)
+        messages.success(request, f"Saved who paid into the {pot.name}.")
+    except PotError as error:
+        messages.error(request, str(error))
+    return _pots_page(pot and pot.group_id)
+
+
+@login_required
+def refund_golf_pot(request, pot_id):
+    if request.method != "POST":
+        return _pots_page()
+    pot = None
+    try:
+        pot = _get_managed_pot(request, pot_id)
+        refund_pot(pot.id, pot.group, request.user)
+        messages.success(request, f"The {pot.name} has been refunded.")
+    except PotError as error:
+        messages.error(request, str(error))
+    return _pots_page(pot and pot.group_id)
+
+
+# ---------------------------------------------
 # Game detail page
 # ---------------------------------------------
 
@@ -266,12 +370,20 @@ def golf_game_detail(request, game_id):
     else:
         next_timed = None
 
-    # Rollover pot for this group
-    rollover = RolloverPot.objects.filter(group=game.group).first()
+    # Tournament winner pot = fines collected so far + rollover if included
+    secondary_pot = get_secondary_pot(game, sum(e.total_fines for e in entries))
 
-    # Tournament winner pot = fines collected so far + rollover
-    total_fines = sum(e.total_fines for e in entries)
-    secondary_pot = total_fines + (rollover.balance if rollover else 0)
+    # Pots the group's creator can choose from while entries are open
+    pot_choices = []
+    if can_manage_pots(request.user, game.group) and can_choose_pot(game):
+        for pot in get_open_pots(game.group):
+            other = get_pot_game(pot)
+            pot.blocked = (
+                "record who paid in first" if pot.unrecorded > 0
+                else f"in {other.event.name}" if other and other != game
+                else ""
+            )
+            pot_choices.append(pot)
 
     # Group members who haven't joined yet
     joined_user_ids = set(entries.values_list("user_id", flat=True))
@@ -373,7 +485,8 @@ def golf_game_detail(request, game_id):
         "picked_by": picked_by,
         "main_pot": game.total_main_pot,
         "secondary_pot": secondary_pot,
-        "rollover_amount": rollover.balance if rollover else 0,
+        "pot_info": describe_pot_for_game(game, request.user),
+        "pot_choices": pot_choices,
         "now": now(),
     }
     return render(request, "golf/game_detail.html", context)
@@ -612,6 +725,7 @@ def leaderboard_view(request, game_id):
         "all_picked_ids": all_picked_ids,
         "main_pot": game.total_main_pot,
         "secondary_pot": get_secondary_pot(game, sum(r["fines"] for r in player_rows)),
+        "pot_info": describe_pot_for_game(game, request.user),
         "scoring_picks": game.scoring_picks,
     })
 

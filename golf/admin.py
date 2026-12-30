@@ -3,7 +3,7 @@ from django_summernote.admin import SummernoteModelAdmin
 from .models import (
     GolfTour, GolfEvent, Golfer, EventEntry, GolferScore,
     UserOrder, GolfGame, GolfGameEntry, DraftSlot, DraftPick,
-    RolloverPot, GolfGameResult,
+    RolloverPot, GolfGameResult, GolfPot, GolfPotContribution,
 )
 
 
@@ -146,7 +146,8 @@ class GolfGameAdmin(SummernoteModelAdmin):
     list_display = (
         "event", "group", "status", "pick_method",
         "entry_fee", "missed_cut_fine", "player_count",
-        "picks_per_player", "scoring_picks", "rollover_amount", "created_by"
+        "picks_per_player", "scoring_picks", "pot", "rollover_amount",
+        "created_by"
     )
     list_filter = ("status", "pick_method", "group", "event__tour")
     search_fields = ("event__name", "group__name")
@@ -212,6 +213,19 @@ class DraftPickAdmin(SummernoteModelAdmin):
     )
     readonly_fields = ("picked_at",)
     ordering = ("game", "round_number", "game_entry__draft_position")
+
+
+class GolfPotContributionInline(admin.TabularInline):
+    model = GolfPotContribution
+    extra = 0
+    raw_id_fields = ("game",)
+
+
+@admin.register(GolfPot)
+class GolfPotAdmin(SummernoteModelAdmin):
+    list_display = ("name", "group", "balance", "unrecorded", "status", "outcome", "created_at")
+    list_filter = ("status", "group")
+    inlines = [GolfPotContributionInline]
 
 
 @admin.register(RolloverPot)
