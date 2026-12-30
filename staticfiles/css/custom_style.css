@@ -1510,3 +1510,12 @@ tbody .dist-col-highlight {
         align-items: start;
     }
 }
+
+/* Golf pots under the player balances: set apart, not highlighted */
+.golf-pots {
+    border-top: 6px double #6c757d;
+}
+
+.golf-pots > tr > * {
+    background-color: #f8f9fa;
+}
