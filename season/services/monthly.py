@@ -16,7 +16,8 @@ from season.services.scoring import add_up_leagues, get_scores, split_money
 from updater.models import EXCLUDED_STATUS_CODES, pending_result_fixtures
 
 FINISHED = 100
-MATCH_LENGTH = timedelta(minutes=105)
+# From kick-off until a match is over and in the league table
+MATCH_LENGTH = timedelta(hours=2)
 # How far past month end an admin-flagged table can be and still count for it
 FLAGGED_TABLE_GRACE = timedelta(days=7)
 

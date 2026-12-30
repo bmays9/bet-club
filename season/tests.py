@@ -248,6 +248,26 @@ class SeasonPrizeTests(TestCase):
         self.assertIn("NOT rebuilt, results don't match", out.getvalue())
         self.assertEqual(StandingsBatch.objects.count(), before)
 
+    def test_tables_saved_during_matches_are_skipped(self):
+        # As on 31 October: the last table before the gap was saved with a
+        # match being played, and so was the first one after it
+        self.live_gap()
+        ech = self.leagues[1]
+        in_play = self.table(ech, at(9, 30, 21), 0, [0] * 9)
+        in_play.rows.filter(team__name__in=["ECH2", "ECH9"]).update(played=1, draws=1)
+        in_play = self.table(ech, at(10, 1, 21), 0, [0] * 9)
+        in_play.rows.filter(
+            team__name__in=["ECH2", "ECH9", "ECH1", "ECH8"]).update(played=1, draws=1)
+        out = StringIO()
+        with mock.patch("django.utils.timezone.now", return_value=at(12, 30)):
+            call_command("rebuild_month_tables", stdout=out)
+        self.assertIn("2026-09 Championship: rebuilt", out.getvalue())
+        rebuilt = StandingsBatch.objects.get(source="rebuilt")
+        self.assertEqual(
+            list(rebuilt.rows.filter(played=1).order_by("position")
+                 .values_list("team__name", "wins", "losses", "goals_for")),
+            [("ECH2", 1, 0, 2), ("ECH9", 0, 1, 0)])
+
     def test_wrong_month_can_be_worked_out_again(self):
         self.live_gap()
         StandingsBatch.objects.all().delete()
