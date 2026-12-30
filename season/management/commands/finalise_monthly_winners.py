@@ -2,11 +2,12 @@
 from datetime import datetime
 
 from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
 from django.utils import timezone
 
 from season.models import Game
 from season.services.monthly import (
-    MonthNotReady, award_month, month_payouts, previous_month,
+    MonthNotReady, award_month, previous_month,
 )
 
 # The automatic run only looks at a month that has just ended. Older months
@@ -24,8 +25,13 @@ class Command(BaseCommand):
         parser.add_argument("--month", help="Month to award, as YYYY-MM.")
         parser.add_argument("--dry_run", action="store_true",
                             help="Show the winner without saving anything.")
+        parser.add_argument("--replace", action="store_true",
+                            help="Work out a month again that already has a winner. "
+                                 "Needs --month.")
 
     def handle(self, *args, **options):
+        if options["replace"] and not options["month"]:
+            raise CommandError("--replace needs --month")
         if options["month"]:
             try:
                 month = datetime.strptime(options["month"], "%Y-%m").date()
@@ -52,8 +58,10 @@ class Command(BaseCommand):
                 continue
             label = f"{game.name}, {month:%B %Y}"
             try:
-                award = month_payouts if options["dry_run"] else award_month
-                payouts = award(game, month)
+                with transaction.atomic():
+                    payouts = award_month(game, month, replace=options["replace"])
+                    if options["dry_run"]:
+                        transaction.set_rollback(True)
             except MonthNotReady as reason:
                 if options["verbosity"]:
                     self.stdout.write(f"{label}: not awarded, {reason}.")

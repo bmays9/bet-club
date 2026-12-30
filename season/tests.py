@@ -189,6 +189,86 @@ class SeasonPrizeTests(TestCase):
         self.monthly(at(9, 1))
         self.assertEqual(self.awards().get().recipient.user.username, "ann")
 
+    def live_gap(self):
+        """
+        As in Barry's live game: no Championship table was saved between the
+        last September match and October's first, August's winner sits on the
+        prize's own row, and November was saved with no money.
+        """
+        ech = self.leagues[1]
+        names = [t.name for t in ech.teams.order_by("sofascore_id")]
+
+        def result(when, home, away, score):
+            m = self.match(ech, when)
+            Fixture.objects.filter(id=m.id).update(
+                home_team=names[home], away_team=names[away],
+                home_score=score[0], away_score=score[1])
+
+        # 18 Sep table, bob's team 2 wins on 30 Sep, ann's team 1 on 1 Oct
+        self.table(ech, at(9, 18), 0, [0] * 9)
+        result(at(9, 30, 20), 1, 8, (2, 0))
+        result(at(10, 1, 20), 0, 7, (1, 0))
+        batch = self.table(ech, at(10, 2), 0, [0] * 9)
+        for i, won, scored, conceded in ((1, 1, 2, 0), (8, 0, 0, 2), (0, 1, 1, 0), (7, 0, 0, 1)):
+            batch.rows.filter(team__name=names[i]).update(
+                played=1, wins=won, losses=1 - won, goals_for=scored, goals_against=conceded)
+
+        pool = self.game.prize_pools.get(category="monthly_winner")
+        pool.payouts.update(recipient=self.players[2], awarded_for_month=at(8, 31).date())
+        PrizePayout.objects.create(
+            prize_pool=pool, rank=11, amount=0, recipient=self.players[0],
+            awarded_for_month=at(11, 1).date(), points=41)
+
+    def test_missing_month_end_table_is_rebuilt_from_results(self):
+        self.live_gap()
+        now = at(12, 30)
+        self.assertIn("rebuild_month_tables", self.monthly(now, month="2026-09"))
+        with mock.patch("django.utils.timezone.now", return_value=now):
+            before = StandingsBatch.objects.count()
+            call_command("rebuild_month_tables", dry_run=True, stdout=StringIO())
+            self.assertEqual(StandingsBatch.objects.count(), before)
+            call_command("rebuild_month_tables", stdout=StringIO())
+            call_command("rebuild_month_tables", stdout=StringIO())
+        self.assertEqual(StandingsBatch.objects.count(), before + 1)
+        self.monthly(now, month="2026-09")
+        self.monthly(now, month="2026-10")
+        won = {a.awarded_for_month.month: a for a in self.awards() if a.amount}
+        self.assertEqual(won[9].recipient.user.username, "bob")
+        self.assertEqual(won[9].points, Decimal("3.00"))
+        self.assertEqual(won[10].recipient.user.username, "ann")
+        self.assertEqual(won[10].amount, Decimal("10.00"))
+
+    def test_table_is_not_rebuilt_if_a_result_is_missing(self):
+        self.live_gap()
+        Fixture.objects.filter(date=at(9, 30, 20)).update(home_score=None)
+        out = StringIO()
+        with mock.patch("django.utils.timezone.now", return_value=at(12, 30)):
+            before = StandingsBatch.objects.count()
+            call_command("rebuild_month_tables", stdout=out)
+        self.assertIn("NOT rebuilt, results don't match", out.getvalue())
+        self.assertEqual(StandingsBatch.objects.count(), before)
+
+    def test_wrong_month_can_be_worked_out_again(self):
+        self.live_gap()
+        StandingsBatch.objects.all().delete()
+        Fixture.objects.all().delete()
+        self.play_october_and_november()
+        now = at(12, 30)
+        out = StringIO()
+        with mock.patch("django.utils.timezone.now", return_value=now):
+            call_command("season_prize_check", stdout=out)
+        self.assertIn("saved as ann (41.00 pts); worked out now: bob 17.41 pts wins 10.00",
+                      out.getvalue())
+        self.assertIn("already awarded", self.monthly(now, month="2026-11"))
+        self.monthly(now, month="2026-11", replace=True, dry_run=True)
+        self.assertEqual(self.awards().get(rank=11).recipient, self.players[0])
+        self.monthly(now, month="2026-11", replace=True)
+        award = self.awards().get(awarded_for_month__month=11)
+        self.assertEqual((award.recipient, award.amount), (self.players[1], 10))
+        # August also holds the 5.00 a player, so it is never removed
+        self.monthly(now, month="2026-08", replace=True)
+        self.assertEqual(self.awards().get(awarded_for_month__month=8).recipient, self.players[2])
+
     # -- Ties -----------------------------------------------------------
 
     def held(self, category):

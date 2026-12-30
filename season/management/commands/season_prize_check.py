@@ -60,12 +60,18 @@ class Command(BaseCommand):
         this_month = timezone.localdate().replace(day=1)
         month = (game.start_date or previous_month(this_month)).replace(day=1)
         while month < this_month:
+            saved = ", ".join(
+                f"{p.recipient.user.username} ({p.points} pts)" for p in payouts
+                if p.awarded_for_month and p.recipient
+                and p.awarded_for_month.replace(day=1) == month
+            )
+            result = f"saved as {saved}; worked out now: " if saved else ""
             try:
-                result = ", ".join(
+                result += ", ".join(
                     f"{p.recipient.user.username} {p.points} pts wins {p.amount}"
-                    for p in month_payouts(game, month)
+                    for p in month_payouts(game, month, recheck=True)
                 )
             except MonthNotReady as reason:
-                result = str(reason)
+                result += str(reason)
             out(f"  {month:%Y-%m}: {result}")
             month = next_month(month)

@@ -120,15 +120,18 @@ def month_scores(game, month, season_over=False):
             if not complete:
                 raise MonthNotReady(
                     f"no {league.name} table saved between the last match of "
-                    f"{m:%B %Y} and the first match after it. Mark the closest "
-                    f"standings batch as month-end in admin to use that one"
+                    f"{m:%B %Y} and the first match after it. Run "
+                    f"rebuild_month_tables to add it from the saved results"
                 )
             tables[league.id] = batch
     return add_up_leagues(get_scores(game, end, start))
 
 
-def month_payouts(game, month, season_over=False):
-    """PrizePayout rows (not saved) for a month's winner, or winners if tied."""
+def month_payouts(game, month, season_over=False, recheck=False):
+    """
+    PrizePayout rows (not saved) for a month's winner, or winners if tied.
+    recheck: work it out even if the month has already been awarded.
+    """
     month = month.replace(day=1)
     pool = PrizePool.objects.filter(
         game=game, category=PrizeCategory.MONTH_WINNER, active=True
@@ -136,7 +139,7 @@ def month_payouts(game, month, season_over=False):
     if not pool:
         raise NothingToAward("no active monthly prize")
 
-    if pool.payouts.filter(
+    if not recheck and pool.payouts.filter(
         awarded_for_month__year=month.year, awarded_for_month__month=month.month,
         recipient__isnull=False,
     ).exists():
@@ -173,13 +176,23 @@ def month_payouts(game, month, season_over=False):
 
 
 @transaction.atomic
-def award_month(game, month, season_over=False):
-    """Record a month's winner. Raises MonthNotReady if there is nothing to do."""
+def award_month(game, month, season_over=False, replace=False):
+    """
+    Record a month's winner. Raises MonthNotReady if there is nothing to do.
+    replace: remove the winner recorded before, unless that row also holds the
+    monthly prize's per-player amount.
+    """
     # Only one web worker at a time, so a month can't be awarded twice
     list(
         PrizePool.objects.select_for_update()
         .filter(game=game, category=PrizeCategory.MONTH_WINNER)
     )
+    if replace:
+        PrizePayout.objects.filter(
+            prize_pool__game=game, prize_pool__category=PrizeCategory.MONTH_WINNER,
+            awarded_for_month__year=month.year, awarded_for_month__month=month.month,
+            recipient__isnull=False, entry_fee_per_player__isnull=True,
+        ).delete()
     payouts = month_payouts(game, month, season_over)
     for payout in payouts:
         payout.save()
