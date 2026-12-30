@@ -289,6 +289,41 @@ class SeasonPrizeTests(TestCase):
         self.monthly(now, month="2026-08", replace=True)
         self.assertEqual(self.awards().get(awarded_for_month__month=8).recipient, self.players[2])
 
+    # -- Creating a game ------------------------------------------------
+
+    def create_from_page(self, **typed):
+        self.client.force_login(self.users[0])
+        return self.client.post(reverse("season_create_game"), {
+            "name": "New", "group_id": self.group.id,
+            "league_ids": [lg.id for lg in self.leagues], **typed,
+        })
+
+    def amounts(self, game, category):
+        return dict(PrizePayout.objects.filter(
+            prize_pool__game=game, prize_pool__category=category,
+        ).values_list("rank", "amount"))
+
+    def test_typed_amounts_are_used_up_to_the_draft(self):
+        self.create_from_page(
+            overall_penalty_2="-25", overall_penalty_3="45", league_per_player="0")
+        game = Game.objects.get(name="New")
+        for user in self.users[1:]:
+            PlayerGame.objects.create(game=game, user=user)
+        sync_overall_penalties(game)
+        self.assertEqual(self.amounts(game, "overall"), {1: 0, 2: -25, 3: -45})
+        self.assertEqual(
+            set(PrizePayout.objects.filter(
+                prize_pool__game=game, prize_pool__category="league_total",
+            ).values_list("entry_fee_per_player", flat=True)), {0})
+
+    def test_prizes_and_penalties_must_match(self):
+        response = self.create_from_page(tw_best_1="50")
+        self.assertContains(response, "They need to match")
+        self.assertContains(response, 'value="50.00"')  # what was typed is kept
+        self.assertFalse(Game.objects.filter(name="New").exists())
+        self.create_from_page(tw_best_1="50", tw_worst_1="50")
+        self.assertTrue(Game.objects.filter(name="New").exists())
+
     # -- Ties -----------------------------------------------------------
 
     def held(self, category):
