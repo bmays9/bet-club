@@ -125,10 +125,10 @@
                 <div class="ladder-head">{{ league.name }}</div>
                 <div class="ladder-space">
                     {% for p in league.players %}
-                    <div class="ladder-chip player-{{ colours|get_item:p.player_game.id }} {% if p.player_game.user_id == user.id %}season-me{% endif %}" style="--row: {{ p.row }}">
+                    <a class="ladder-chip player-{{ colours|get_item:p.player_game.id }} {% if p.player_game.user_id == user.id %}season-me{% endif %}" style="--row: {{ p.row }}" href="{% url 'season_player' p.player_game.id %}?group={{ selected_group.id }}&amp;game={{ selected_game.id }}">
                         <span class="season-name">{{ p.player_game.user.username }}</span>
                         <span>{{ p.points|floatformat:2 }}</span>
-                    </div>
+                    </a>
                     {% endfor %}
                 </div>
             </div>
@@ -137,7 +137,9 @@
     </section>
     {% endif %}
 </div>
-<p class="season-note">The further apart two players are, the bigger the points gap between them. PL, CH, L1 and L2 are places in each league. Money is what each player would win or pay if the season ended today.</p>
+<p class="season-note">Tap a player to see their teams. The further apart two players are, the bigger the points gap between them. PL, CH, L1 and L2 are places in each league. Money is what each player would win or pay if the season ended today.</p>
+
+{% if history %}{% include "season/_history.html" %}{% endif %}
 
 <div class="season-forms">
     {% for table in form_tables %}

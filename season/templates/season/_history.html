@@ -1,0 +1,16 @@
+{% load static_version %}
+<section class="mb-3">
+    <h3>Places over the season <small>Tap a name to follow one player</small></h3>
+    <div id="places-chart" class="season-chart"></div>
+    <details class="season-note">
+        <summary>Points week by week</summary>
+        <div class="table-responsive">
+        <table class="season-table table table-sm table-bordered">
+            <thead><tr><th class="text-start">Up to</th>{% for p in history.players %}<th>{{ p.name }}</th>{% endfor %}</tr></thead>
+            <tbody id="points-table"></tbody>
+        </table>
+        </div>
+    </details>
+    {{ history|json_script:"history-data" }}
+    <script src="{% static_version 'js/season/chart.js' %}" defer></script>
+</section>

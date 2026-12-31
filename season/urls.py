@@ -9,6 +9,7 @@ urlpatterns = [
     path("teams-to-lose/", views.season_team_rankings, name="season_teams_to_lose"),
     path("by-league/", views.season_by_league, name="season_by_league"),
     path("my-teams/", views.season_my_teams, name="season_my_teams"),
+    path("player/<int:player_id>/", views.season_player, name="season_player"),
     path("form/", views.season_form, name="season_form"),
     path("monthly/", views.season_monthly, name="season_monthly"),
     path("money/", views.prize_summary, name="season_money"),
