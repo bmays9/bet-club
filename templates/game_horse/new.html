@@ -11,21 +11,37 @@
   {% for error in form.game_name.errors %}<p class="msg">{{ error }}</p>{% endfor %}
   <h2 style="margin-top:26px">Stables</h2>
   <div class="list">
-    {% for i, stable, human in form.rows %}
+    {% for row in form.rows %}{% with stable=row.stable human=row.human %}
     <div class="set">
-      <span data-silk="{{ i }}"></span>
+      <span data-silk="{{ row.number }}"></span>
       <div>
         <input class="field" id="{{ stable.id_for_label }}" name="{{ stable.html_name }}" maxlength="20" required aria-label="{{ stable.label }} name" value="{{ stable.value|default:'' }}">
+        <div class="colours">
+          <label><input type="color" id="{{ row.main.id_for_label }}" name="{{ row.main.html_name }}" value="{{ row.main.value }}"> Main</label>
+          <label><input type="color" id="{{ row.second.id_for_label }}" name="{{ row.second.html_name }}" value="{{ row.second.value }}"> Second</label>
+          <label>Pattern {{ row.pattern }}</label>
+        </div>
         {% for error in stable.errors %}<p class="msg">{{ error }}</p>{% endfor %}
+        {% for error in row.main.errors %}<p class="msg">{{ error }}</p>{% endfor %}
+        {% for error in row.second.errors %}<p class="msg">{{ error }}</p>{% endfor %}
+        {% for error in row.pattern.errors %}<p class="msg">{{ error }}</p>{% endfor %}
       </div>
       <label class="tick"><input type="checkbox" name="{{ human.html_name }}" {% if human.value %}checked{% endif %}> Played by a person</label>
     </div>
-    {% endfor %}
+    {% endwith %}{% endfor %}
   </div>
   <div class="line" style="margin-top:22px"><button class="go">Start the game</button><a class="alt" href="{% url 'horse_games' %}">Back</a></div>
 </form>
 {% endblock %}
 {% block additional %}
 <script src="{% static_version 'js/flat_jumpers/art.js' %}"></script>
-<script>for (const el of document.querySelectorAll('[data-silk]')) el.innerHTML = FJArt.silk(+el.dataset.silk, 40);</script>
+<script>{
+  const value = (part, i) => document.getElementById(`id_${part}_${i}`).value;
+  const draw = () => {
+    FJArt.setSilks([0, 1, 2, 3, 4, 5].map((i) => [value('main', i), value('second', i), value('pattern', i)]));
+    for (const el of document.querySelectorAll('[data-silk]')) el.innerHTML = FJArt.silk(+el.dataset.silk, 44);
+  };
+  draw();
+  document.getElementById('fj').addEventListener('input', draw);
+}</script>
 {% endblock %}

@@ -7,7 +7,8 @@ class HorseGame(models.Model):
 
     owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name="horse_games")
     name = models.CharField(max_length=40)
-    # [{"name": "Hartley Down", "human": false}, ...] in silks order, set when the game is made
+    # [{"name": "Hartley Down", "human": false, "silks": ["#1f4fa3", "#ffd23f", "hoops"]}, ...],
+    # set when the game is made. The first games have no silks and use the ones in art.js.
     stables = models.JSONField()
     # Empty until the page has been opened for the first time
     state = models.JSONField(null=True, blank=True)

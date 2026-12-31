@@ -1,5 +1,6 @@
 // Flat Jumpers artwork: jockey silks (SVG) and the racecourse (canvas).
-// Silks go by a stable's position in the game, 0 to 5.
+// Silks go by a stable's position in the game, 0 to 5: [main colour, second colour, pattern].
+// These are the colours of games made before stables could choose their own.
 window.FJArt = (() => {
     const SILK = [
         ['#d02732', '#ffffff', 'sash'],
@@ -9,6 +10,7 @@ window.FJArt = (() => {
         ['#f08a1d', '#1c1c1c', 'stripe'],
         ['#18a3b0', '#ffffff', 'spots'],
     ];
+    const setSilks = (list) => list.forEach((x, i) => x && (SILK[i] = x));
     const silk = (n, s = 36) => {
         const [a, b, p] = SILK[n % 6],
             id = 'silk' + n;
@@ -300,5 +302,5 @@ window.FJArt = (() => {
         for (let x = 30; x < W; x += 120) c.fillRect(x, H - 14, 6, 14);
     }
 
-    return { silk, horse, fit, scene, hero };
+    return { setSilks, silk, horse, fit, scene, hero };
 })();

@@ -9,6 +9,7 @@
         gbp = (n) => (n < 0 ? '-' : '') + '£' + Math.abs(Math.round(n)).toLocaleString('en-GB');
     const TIME = ['1:15', '1:50', '2:25', '3:00', '3:35', '4:10'],
         EMPTY = () => [[], [], [], [], [], []];
+    FJArt.setSilks(SAVED.stables.map((s) => s.silks));
     // g is the game. ui is where you are in it: ui.v is the step of the meeting, ui.tab a page opened over it.
     let g, ui;
     const by = (n) => g.players.find((p) => p.name === n),
@@ -44,12 +45,13 @@
             p = conditionPct(h);
         return `<div class="cn ${c}"><span class="cl">${c}</span> <span class="mute">${h.seasonRuns} run${h.seasonRuns === 1 ? '' : 's'}</span><div class="meter"><i style="width:${p}%"></i></div></div>`;
     };
-    const trip = (h, now) => {
+    const big = (r) => r.cls < 3;
+    const trip = (h, now, soon = []) => {
         const best = h.figs,
             m = Math.max(...best.filter((x) => x !== null), 0);
         return `<div class="trip" aria-label="Best rating at each distance">${DIST.map((d, i) => {
             const b = best[i];
-            return `<span class="${b !== null ? (b >= m - 4 ? 'a' : b >= m - 11 ? 'b' : '') : ''}${i === now ? ' now' : ''}"><small>${d}</small><b>${b ?? ''}</b></span>`;
+            return `<span class="${b !== null ? (b >= m - 4 ? 'a' : b >= m - 11 ? 'b' : '') : ''}${i === now ? ' now' : ''}${soon.includes(i) ? ' soon' : ''}"><small>${d}</small><b>${b ?? ''}</b></span>`;
         }).join('')}</div>`;
     };
     const price = (o) => (o[0] === o[1] ? 'Evens' : o.join('/'));
@@ -174,6 +176,19 @@
                 )}</div></section><section><h2>Standings</h2><div style="margin-top:8px">${standings()}</div><h2 style="margin-top:28px">${people().length > 1 ? esc(me().name) : 'Your horses'}</h2><div class="stat"><span><b class="Peak">${c(['Peak'])}</b>at their peak</span><span><b class="Building">${c(['Building', 'Rusty'])}</b>need a run</span><span><b class="Tired">${c(['Tired', 'Overraced'])}</b>need a rest</span></div></section></div>`;
         },
         entries() {
+            const ahead = [1, 2, 3].map((k) => g.m + k).filter((m) => m < 16),
+                soon = ahead.length
+                    ? g
+                          .races(ahead[0])
+                          .filter(big)
+                          .map((x) => x.d)
+                    : [],
+                later = ahead.slice(1).flatMap((m) =>
+                    g
+                        .races(m)
+                        .filter(big)
+                        .map((x) => ({ ...x, m })),
+                );
             const rs = g.races(),
                 r = rs[ui.sel],
                 E = mine(),
@@ -186,12 +201,25 @@
             const l = g.horses.filter((h) => h.owner === me().name).sort((a, b) => score(b) - score(a));
             return `<div class="w play"><div class="line sp"><div><h1>${all.length > 1 ? esc(me().name) + ': choose runners' : 'Choose your runners'}</h1><p class="mute">Up to three in each race. A horse can run once at each meeting.</p></div><div class="line"><button class="alt" id="auto">Suggest runners</button><button class="alt" id="clear">Clear</button>${ui.turn ? '<button class="alt" id="prev">Back</button>' : ''}<button class="go" id="declare">${nxt ? 'Next: ' + esc(nxt.name) : 'Go racing'}</button></div></div>
  <div class="tabs">${rs.map((x) => `<button data-sel="${x.i}" aria-pressed="${x.i === ui.sel}"><b>${TIME[x.i]} ${DIST[x.d]}</b>Class ${x.cls}, ${gbp(x.prize)}<span class="pips">${[0, 1, 2].map((k) => `<i class="${E[x.i][k] ? 'on' : ''}"></i>`).join('')}</span></button>`).join('')}</div>
- <div class="line sp"><h2>${esc(r.name)}</h2><span>${n} runner${n === 1 ? '' : 's'}, entry fees ${gbp(fee)}</span></div><p class="mute">${r.cls > 2 ? `For horses rated ${HR.CLASS_MAX[r.cls]} or lower.` : `For horses rated ${HR.CLASS_MIN[r.cls]} or higher.`} Going: ${going()}. Dark green marks a horse's best distances so far.</p><p class="msg" id="msg" role="status"></p>
+ <section class="ahead">${
+     ahead.length
+         ? `<h3>Next meeting: ${esc(D.meetings[ahead[0]])}</h3><div class="next">${g
+               .races(ahead[0])
+               .map(
+                   (x) =>
+                       `<span class="${big(x) ? 'big' : ''}"><b>${DIST[x.d]}</b>Class ${x.cls}, ${gbp(x.prize)}</span>`,
+               )
+               .join(
+                   '',
+               )}</div>${later.length ? `<p>Big races after that: ${later.map((x) => `<b>${DIST[x.d]}</b> at ${esc(D.meetings[x.m])} (Class ${x.cls}, ${gbp(x.prize)})`).join(', ')}.</p>` : ''}`
+         : '<h3>This is the last meeting of the season</h3><p>Every horse is rested before the next one.</p>'
+ }</section>
+ <div class="line sp"><h2>${esc(r.name)}</h2><span>${n} runner${n === 1 ? '' : 's'}, entry fees ${gbp(fee)}</span></div><p class="mute">${r.cls > 2 ? `For horses rated ${HR.CLASS_MAX[r.cls]} or lower.` : `For horses rated ${HR.CLASS_MIN[r.cls]} or higher.`} Going: ${going()}. Dark green marks a horse's best distances so far.${soon.length ? ' A gold bar marks a distance with a big race at the next meeting.' : ''}</p><p class="msg" id="msg" role="status"></p>
  <div class="list" style="margin-top:0">${l
      .map((h) => {
          const at = inR(h.id),
              ok = g.eligible(h, r);
-         return `<div class="h ${at === ui.sel ? 'in' : ''} ${ok ? '' : 'no'}">${silk(h.owner, 34)}<div><button class="nm" data-h="${h.id}">${esc(h.name)}</button><div class="mute">Age ${h.age}, form <span class="form">${form(h)}</span></div></div>${cond(h)}${trip(h, r.d)}<div class="or r"><b>${h.or}</b><div class="mute">rating</div></div><div class="act">${ok || at >= 0 ? `<button class="${at === ui.sel ? 'go' : 'alt'}" style="width:100%;padding:8px" data-e="${h.id}">${at < 0 ? 'Enter' : at === ui.sel ? 'Entered' : 'In ' + TIME[at]}</button>` : `<span class="mute">Rated too ${h.or > 100 ? 'high' : 'low'}</span>`}</div></div>`;
+         return `<div class="h ${at === ui.sel ? 'in' : ''} ${ok ? '' : 'no'}">${silk(h.owner, 34)}<div><button class="nm" data-h="${h.id}">${esc(h.name)}</button><div class="mute">Age ${h.age}, form <span class="form">${form(h)}</span></div></div>${cond(h)}${trip(h, r.d, soon)}<div class="or r"><b>${h.or}</b><div class="mute">rating</div></div><div class="act">${ok || at >= 0 ? `<button class="${at === ui.sel ? 'go' : 'alt'}" style="width:100%;padding:8px" data-e="${h.id}">${at < 0 ? 'Enter' : at === ui.sel ? 'Entered' : 'In ' + TIME[at]}</button>` : `<span class="mute">Rated too ${h.or > 100 ? 'high' : 'low'}</span>`}</div></div>`;
      })
      .join('')}</div></div>`;
         },

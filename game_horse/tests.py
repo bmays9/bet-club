@@ -5,7 +5,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from . import services
-from .forms import DEFAULT_STABLES
+from .forms import DEFAULT_SILKS, DEFAULT_STABLES
 from .models import HorseGame, HorseSeasonResult
 
 
@@ -38,7 +38,10 @@ class HorseGameTests(TestCase):
 
     def new_game(self, **changes):
         data = {"game_name": "Winter", "human_0": "on"}
-        data.update({f"stable_{i}": n for i, n in enumerate(DEFAULT_STABLES)}, **changes)
+        data.update({f"stable_{i}": n for i, n in enumerate(DEFAULT_STABLES)})
+        for i, silks in enumerate(DEFAULT_SILKS):
+            data.update(zip((f"main_{i}", f"second_{i}", f"pattern_{i}"), silks))
+        data.update(changes)
         return self.client.post(reverse("horse_new"), {k: v for k, v in data.items() if v})
 
     def test_race_lists_line_up(self):
@@ -59,6 +62,20 @@ class HorseGameTests(TestCase):
     def test_new_game_needs_a_person_and_different_names(self):
         self.assertContains(self.new_game(human_0=""), "At least one stable")
         self.assertContains(self.new_game(stable_1="YOUR STABLE"), "different name")
+        self.assertFalse(HorseGame.objects.filter(name="Winter").exists())
+
+    def test_silks_are_chosen_for_each_stable(self):
+        self.new_game(main_0="#00FF00", second_0="#112233", pattern_0="star")
+        stables = HorseGame.objects.get(name="Winter").stables
+        self.assertEqual(stables[0]["silks"], ["#00ff00", "#112233", "star"])
+        self.assertEqual(stables[1]["silks"], list(DEFAULT_SILKS[1]))
+
+    def test_silks_must_be_real_and_different(self):
+        same = dict(zip(("main_0", "second_0", "pattern_0"), DEFAULT_SILKS[1]))
+        self.assertContains(self.new_game(**same), "same silks")
+        self.assertContains(self.new_game(second_0=DEFAULT_SILKS[0][0]), "two different colours")
+        self.assertContains(self.new_game(main_0='red"><script>'), "Choose a colour")
+        self.assertEqual(self.new_game(pattern_0="tartan").status_code, 200)
         self.assertFalse(HorseGame.objects.filter(name="Winter").exists())
 
     def test_save_and_reload(self):

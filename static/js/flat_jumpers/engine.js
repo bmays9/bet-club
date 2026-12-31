@@ -309,6 +309,14 @@
                 used = new Set(),
                 out = [[], [], [], [], [], []];
             const rs = this.races().sort((a, b) => b.prize - a.prize);
+            // horses worth keeping fresh: the best two for each big race at the next meeting
+            const saved = new Map();
+            if (this.m < 15)
+                for (const r of this.races(this.m + 1).filter((r) => r.cls < 3))
+                    mine.filter((h) => this.eligible(h, r))
+                        .sort((a, b) => publicEst(b, r.d) - publicEst(a, r.d))
+                        .slice(0, 2)
+                        .forEach((h) => saved.set(h, Math.max(saved.get(h) || 0, r.prize)));
             for (let pass = 0; pass < 3; pass++)
                 for (const r of rs) {
                     if (pass && this.R() > [1, 0.8, 0.35][pass] * vol) continue;
@@ -317,6 +325,7 @@
                         .filter(
                             (h) =>
                                 !used.has(h) &&
+                                (saved.get(h) || 0) <= r.prize * 2 &&
                                 this.eligible(h, r) &&
                                 fatigueTotal(h) * 0.5 < tol * (r.cls < 3 ? 1.3 : 1),
                         )
