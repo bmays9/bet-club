@@ -184,9 +184,11 @@
             ui.tab = null;
             show();
         };
+    const stable = (p) =>
+        `<button class="nm" data-own="${esc(p.name)}">${esc(p.name)}</button>${p.human ? '<div class="mute">Player</div>' : ''}`;
     const standings = () => {
         const l = [...g.players].sort((a, b) => net(b) - net(a));
-        return `<table><thead><tr><th></th><th>Stable</th><th class="r">Wins</th><th class="r">Season profit</th></tr></thead><tbody>${l.map((p) => `<tr><td style="width:44px">${silk(p.name, 32)}</td><td>${p.human ? '<b>' + esc(p.name) + '</b>' : esc(p.name)}</td><td class="r">${p.s.wins}</td><td class="r"><b>${gbp(net(p))}</b></td></tr>`).join('')}</tbody></table>`;
+        return `<table><thead><tr><th></th><th>Stable</th><th class="r">Wins</th><th class="r">Season profit</th></tr></thead><tbody>${l.map((p) => `<tr><td style="width:44px">${silk(p.name, 32)}</td><td>${stable(p)}</td><td class="r">${p.s.wins}</td><td class="r"><b>${gbp(net(p))}</b></td></tr>`).join('')}</tbody></table>`;
     };
     /* ---------- big races ---------- */
     const look = (m, r) => `<button class="nm" data-look="${m}-${r.i}">Preview</button>`;
@@ -348,9 +350,13 @@
             return `<div class="w play"><div class="win">${silk(w.owner, 110)}<div><p class="mute">Winner, ${esc(r.name)}</p><h1>${esc(w.n)}</h1><p>${esc(w.owner)}, ${price(w.o)}, wins ${gbp(w.z)}</p></div></div><div class="line sp" style="margin:18px 0 6px"><div>${all.length ? all.map((b) => `<p>${people().length > 1 ? esc(b.player) + ': ' : ''}${esc(b.n)} ${b.back > 0 ? `returned <b>${gbp(b.back)}</b> from a ${gbp(b.cost)} bet` : `lost ${gbp(b.cost)}`}.</p>`).join('') : '<p>No bets on this race.</p>'}</div><button class="go" id="next">${nextRace(ui.race + 1) < 6 ? 'Next race' : 'Finish the meeting'}</button></div><div class="scroll"><table><thead><tr><th></th><th></th><th>Horse</th><th class="r">Behind</th><th class="r">Odds</th><th class="r">Rating earned</th><th class="r">Prize</th></tr></thead><tbody>${R.map((x, i) => `<tr><td><b>${x.fell ? 'F' : i + 1}</b></td><td>${silk(x.owner, 30)}</td><td><button class="nm" data-h="${x.id}">${esc(x.n)}</button><div class="mute">${esc(x.owner)}${x.note ? ', ' + x.note.toLowerCase() : ''}</div></td><td class="r">${i ? x.by : ''}</td><td class="r">${price(x.o)}</td><td class="r">${x.fig ?? ''}</td><td class="r"><b>${x.z ? gbp(x.z) : ''}</b></td></tr>`).join('')}</tbody></table></div></div>`;
         },
         stable() {
-            const n = people()[ui.own || 0].name;
-            return `<div class="w play"><h1>${people().length > 1 ? esc(n) : 'Your stable'}</h1>${who('data-own', ui.own || 0)}<p class="mute">Numbers are the best rating a horse has earned at each distance. Dark green marks where it does its best work.</p><div class="list">${g.horses
-                .filter((h) => h.owner === n)
+            // people first, then the computer stables. Only what racing has shown is on this page
+            const all = [...people(), ...g.players.filter((p) => !p.human)],
+                p = by(ui.own) || me(),
+                yours = p.human && people().length < 2,
+                [style, about] = HR.profile(p);
+            return `<div class="w play"><h1>${yours ? 'Your stable' : esc(p.name)}</h1>${all.length < 2 ? '' : `<div class="who">${all.map((x) => `<button data-own="${esc(x.name)}" aria-pressed="${x === p}">${silk(x.name, 28)}${esc(x.name)}</button>`).join('')}</div>`}${p.human ? '' : `<p><b>${style} stable.</b> ${about}</p>`}<div class="stat"><span><b>${p.s.wins}</b>wins this season</span><span><b>${gbp(net(p))}</b>season profit</span><span><b>${g.horses.filter((h) => h.owner === p.name).reduce((a, h) => a + h.big, 0)}</b>Class 1 wins by these horses</span></div><p class="mute">Numbers are the best rating a horse has earned at each distance. Dark green marks where it does its best work.</p><div class="list">${g.horses
+                .filter((h) => h.owner === p.name)
                 .sort((a, b) => b.or - a.or)
                 .map(
                     (h) =>
@@ -366,7 +372,7 @@
                 .sort((a, b) => net(b) - net(a))
                 .map(
                     (p) =>
-                        `<tr><td>${silk(p.name, 34)}</td><td><b>${esc(p.name)}</b></td><td class="r">${p.s.wins}</td><td class="r">${gbp(p.s.prize)}</td><td class="r">${gbp(-p.s.fees)}</td><td class="r">${gbp(p.s.back - p.s.staked)}</td><td class="r"><b>${gbp(net(p))}</b></td><td class="r">${gbp(p.balance)}</td></tr>`,
+                        `<tr><td>${silk(p.name, 34)}</td><td>${stable(p)}</td><td class="r">${p.s.wins}</td><td class="r">${gbp(p.s.prize)}</td><td class="r">${gbp(-p.s.fees)}</td><td class="r">${gbp(p.s.back - p.s.staked)}</td><td class="r"><b>${gbp(net(p))}</b></td><td class="r">${gbp(p.balance)}</td></tr>`,
                 )
                 .join('')}</tbody></table></div><h2 style="margin:32px 0 10px">Past champions</h2>${
                 past
@@ -664,7 +670,7 @@
     const ACT = {
         auto() {
             const p = me(),
-                l = g.aiEntries({ ...p, style: [7, 1] }).map((x) => x.map((h) => h.id));
+                l = g.aiEntries(p, { tol: 7, vol: 1, plan: 2 }).map((x) => x.map((h) => h.id));
             ui.ent[p.name] = EMPTY();
             for (const i of [...l.keys()].sort((a, b) => g.races()[b].prize - g.races()[a].prize))
                 for (const id of l[i]) {
@@ -703,6 +709,7 @@
                 else if (!ui.tab && ui.v === 'entries') ui.v = 'meeting';
                 ui.tab = null;
             } else ui.tab = d.nav;
+            ui.own = null; // the Stable link always opens your own
             return show();
         }
         if (d.go === 'run') {
@@ -717,8 +724,13 @@
         if (ACT[b.id]) msg = ACT[b.id]();
         else if (d.sel) ui.sel = +d.sel;
         else if (d.e) msg = enter(+d.e);
-        else if (d.own) ui.own = +d.own;
-        else if (d.better) {
+        else if (d.own) {
+            ui.own = d.own;
+            if (ui.tab !== 'stable') {
+                ui.tab = 'stable';
+                return show();
+            }
+        } else if (d.better) {
             ui.better = +d.better;
             ui.pick = null;
         } else if (d.pick) {

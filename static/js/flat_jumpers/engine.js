@@ -262,6 +262,28 @@
     }
     // a run is saved as a short list in this order, which keeps saved games small
     const RUN = ['s', 'm', 'd', 'g', 'pos', 'n', 'fig', 'z', 'c'];
+    // Computer stables. `tol` is how much tiredness they accept, `vol` how many extra runners they like, and
+    // `plan` is a place in PLANS: how many meetings before a Class 1 race they stop running horses that
+    // suit it, and how many horses they do that for.
+    const STYLES = [
+        { tol: 5, vol: 1, plan: 1 },
+        { tol: 6, vol: 1.2, plan: 0 },
+        { tol: 6, vol: 1.1, plan: 1 },
+        { tol: 5, vol: 0.9, plan: 2 },
+        { tol: 6, vol: 1.2, plan: 0 },
+        { tol: 5, vol: 1, plan: 2 },
+    ];
+    const PLANS = [
+        [2, 1],
+        [2, 3],
+        [2, 5],
+    ];
+    const PROFILES = [
+        ['Busy', 'Runs its horses often, so they can reach the big races below their peak.'],
+        ['Balanced', 'Rests some of its best horses before each big race.'],
+        ['Patient', 'Rests its best horses so that they reach the big races at their peak.'],
+    ];
+    const styleOf = (p) => STYLES[p.silk % 6];
     class Game {
         constructor(seed, data, players) {
             this.R = rng(seed);
@@ -269,20 +291,10 @@
             this.season = 1;
             this.m = 0;
             this.names = this.R.shuffle([...data.names]);
-            // computer trainers: how much tiredness they accept, and how many extra runners they like
-            const styles = [
-                [5, 1],
-                [6, 1.3],
-                [8, 1.2],
-                [5, 0.8],
-                [7, 1.1],
-                [6, 1.2],
-            ];
             this.players = players.map((p, i) => ({
                 name: p.name,
                 human: !!p.human,
                 balance: 50000,
-                style: styles[i % 6],
                 silk: i,
                 s: this.blank(),
                 past: [],
@@ -362,23 +374,26 @@
         eligible(h, r) {
             return (!r.young || h.age <= 4) && h.or <= CLASS_MAX[r.cls] && h.or >= (CLASS_MIN[r.cls] || 0);
         }
-        aiEntries(p) {
-            const [tol, vol] = p.style,
+        // The horses a stable is keeping fresh, with the prize each is waiting for
+        saving(p, { plan } = styleOf(p)) {
+            const [ahead, count] = PLANS[plan],
+                saved = new Map(),
+                mine = this.horses.filter((h) => h.owner === p.name);
+            for (let k = 1; k <= ahead && this.m + k < 16; k++)
+                for (const r of this.races(this.m + k).filter((r) => r.cls === 1 || (r.cls === 2 && k === 1)))
+                    mine.filter((h) => this.eligible(h, r))
+                        .sort((a, b) => publicEst(b, r.d) - publicEst(a, r.d))
+                        .slice(0, r.cls === 1 ? count : 1)
+                        .forEach((h) => saved.set(h, Math.max(saved.get(h) || 0, r.prize)));
+            return saved;
+        }
+        aiEntries(p, style = styleOf(p)) {
+            const { tol, vol, plan } = style,
                 mine = this.horses.filter((h) => h.owner === p.name),
                 used = new Set(),
                 out = [[], [], [], [], [], []];
             const rs = this.races().sort((a, b) => b.prize - a.prize);
-            // horses worth keeping fresh: the best two for each big race at the next meeting, and for a
-            // Class 1 race at the one after
-            const saved = new Map();
-            for (const k of [1, 2])
-                for (const r of this.m + k < 16
-                    ? this.races(this.m + k).filter((r) => r.cls < (k > 1 ? 2 : 3))
-                    : [])
-                    mine.filter((h) => this.eligible(h, r))
-                        .sort((a, b) => publicEst(b, r.d) - publicEst(a, r.d))
-                        .slice(0, 2)
-                        .forEach((h) => saved.set(h, Math.max(saved.get(h) || 0, r.prize)));
+            const saved = this.saving(p, style);
             for (let pass = 0; pass < 3; pass++)
                 for (const r of rs) {
                     if (pass && this.R() > [1, 0.8, 0.35][pass] * vol) continue;
@@ -387,9 +402,11 @@
                         .filter(
                             (h) =>
                                 !used.has(h) &&
+                                // a careful stable keeps the last runs of a good horse for the big races
+                                !(plan && r.cls > 2 && h.or >= CLASS_MIN[1] && h.seasonRuns >= 7 - plan) &&
                                 (saved.get(h) || 0) <= r.prize * 2 &&
                                 this.eligible(h, r) &&
-                                fatigueTotal(h) * 0.5 < tol * (r.cls < 3 ? 1.3 : 1),
+                                fatigueTotal(h) * 0.5 < tol * (r.cls > 2 ? 1 : pass && plan ? 0.8 : 1.3),
                         )
                         .map((h) => ({
                             h,
@@ -417,6 +434,7 @@
             // short fields are topped up from the computer stables, freshest suitable horses first
             const inn = new Set(e.flat()),
                 ai = new Set(this.players.filter((p) => !p.human && !override?.(p, this)).map((p) => p.name));
+            const kept = new Map(this.players.flatMap((p) => (ai.has(p.name) ? [...this.saving(p)] : [])));
             for (const r of this.races().sort((a, b) => b.prize - a.prize))
                 while (e[r.i].length < 7) {
                     const c = this.horses
@@ -424,6 +442,7 @@
                             (h) =>
                                 ai.has(h.owner) &&
                                 !inn.has(h) &&
+                                (kept.get(h) || 0) <= r.prize * 2 &&
                                 this.eligible(h, r) &&
                                 fatigueTotal(h) < (r.cls < 3 ? 26 : 16) &&
                                 e[r.i].filter((x) => x.owner === h.owner).length < 3,
@@ -613,6 +632,7 @@
         JUMPS,
         FENCES,
         jumping,
+        profile: (p) => PROFILES[styleOf(p).plan],
         DIST,
         FUR,
         GOING,
