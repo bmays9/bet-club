@@ -263,26 +263,28 @@
             `<div class="line sp" style="flex-wrap:nowrap"><div><h2>${esc(r.name)}</h2><p class="mute">${esc(D.meetings[m])}, meeting ${m + 1}. ${cls(r.cls)}, ${DIST[r.d]} ${kind(r.d)}, ${gbp(r.prize)}</p></div><button class="alt" id="x">Close</button></div><div class="pre">${preview(m, r)}</div>`;
         $('dlg').showModal();
     }
-    // Later meetings are kept to a line or two, so that today's races stand out
+    // The big races still to come, in small quiet tiles so that today's races stand out
     function ahead() {
         if (g.m > 14)
-            return 'This is the last meeting of the season. Every horse is rested before the next one.';
-        const say = (x) =>
-                big(x)
-                    ? `<b>${DIST[x.d]} Class ${x.cls} (${gbp(x.prize)})</b>`
-                    : `${DIST[x.d]} Class ${x.cls}${x.young ? ' for ages 3 and 4' : ''}`,
-            then = [2, 3]
-                .filter((k) => g.m + k < 16)
-                .map((k) => [g.races(g.m + k).filter(big), D.meetings[g.m + k]])
-                .filter(([l]) => l.length)
-                .map(
-                    ([l, at]) =>
-                        `${l.map((x) => `<b>${DIST[x.d]} Class ${x.cls}</b>`).join(' and ')} at ${esc(at)}`,
-                );
-        return `Next meeting, ${esc(D.meetings[g.m + 1])}: ${g
-            .races(g.m + 1)
-            .map(say)
-            .join(', ')}.${then.length ? ` Big races after that: ${then.join(', ')}.` : ''}`;
+            return '<p>This is the last meeting of the season. Every horse is rested before the next one.</p>';
+        const at = (m) => esc(D.meetings[m]),
+            bigs = (m) => g.races(m).filter(big),
+            next = bigs(g.m + 1),
+            // with none at the next meeting, name the first meeting that has some
+            later = [...Array(16).keys()]
+                .filter((m) => m > g.m + 1 && bigs(m).length)
+                .slice(0, next.length ? 2 : 1),
+            say = later.map(
+                (m) =>
+                    `${bigs(m)
+                        .map((x) => `${DIST[x.d]} Class ${x.cls}`)
+                        .join(' and ')} at ${at(m)}`,
+            );
+        return `<h3>Next meeting: ${at(g.m + 1)}</h3>${
+            next.length
+                ? `<div class="next">${next.map((x) => `<span><b>${DIST[x.d]}</b>Class ${x.cls}, ${gbp(x.prize)}<br>${look(g.m + 1, x)}</span>`).join('')}</div>`
+                : '<p>No Class 1 or 2 races.</p>'
+        }${say.length ? `<p>${next.length ? 'After that' : 'The next big races'}: ${say.join(', ')}.</p>` : ''}`;
     }
     const V = {
         meeting() {
@@ -319,7 +321,7 @@
                 .sort((a, b) => running(a, r, inR(a.id)) - running(b, r, inR(b.id)));
             return `<div class="w play"><div class="line sp"><div><p class="mute">Season ${g.season}, meeting ${g.m + 1} of 16. Going: ${going()}</p><h1>${esc(D.meetings[g.m])}: ${all.length > 1 ? esc(me().name) + ' to choose' : 'choose your runners'}</h1><p class="mute">Up to three in each race. A horse can run once at each meeting.</p></div><div class="line"><button class="alt" id="auto">Suggest runners</button><button class="alt" id="clear">Clear</button>${ui.turn ? '<button class="alt" id="prev">Back</button>' : ''}<button class="go" id="declare">${nxt ? 'Next: ' + esc(nxt.name) : 'Go racing'}</button></div></div>
  <div class="tabs">${rs.map((x) => `<button data-sel="${x.i}" class="${big(x) ? 'bigrace' : ''}" aria-pressed="${x.i === ui.sel}"><b>${TIME[x.i]} ${DIST[x.d]}</b>${cls(x.cls)}${big(x) ? '' : ','} ${gbp(x.prize)}${x.young ? '<br>Ages 3 and 4' : ''}<span class="pips">${[0, 1, 2].map((k) => `<i class="${E[x.i][k] ? 'on' : ''}"></i>`).join('')}</span></button>`).join('')}</div>
- <p class="ahead">${ahead()}</p>
+ <section class="ahead">${ahead()}</section>
  <div class="line sp ${big(r) ? 'bighead' : ''}"><div><h2>${esc(r.name)}</h2>${big(r) ? `<p>${cls(r.cls)} ${DIST[r.d]} ${kind(r.d)}, ${gbp(r.prize)}. ${look(g.m, r)}</p>` : ''}</div><span>${n} runner${n === 1 ? '' : 's'}, entry fees ${gbp(fee)}</span></div><p class="mute">${r.young ? 'For 3 and 4-year-olds only.' : r.cls > 2 ? `For horses rated ${HR.CLASS_MAX[r.cls]} or lower.` : `For horses rated ${HR.CLASS_MIN[r.cls]} or higher.`} ${big(r) ? 'Listed by rating and form at this distance.' : 'Listed with horses ready to run first.'} Dark green marks a horse's best distances so far.${soon.length ? ' A line under a distance marks a big race at the next meeting.' : ''}</p><p class="msg" id="msg" role="status"></p>
  <div class="list" style="margin-top:0">${l
      .map((h) => {
