@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% load static_version %}
+{% block content %}
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{% static_version 'css/flat_jumpers.css' %}">
+<div id="fj">{% block game %}{% endblock %}</div>
+{% endblock %}

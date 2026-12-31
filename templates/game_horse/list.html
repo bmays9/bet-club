@@ -1,0 +1,40 @@
+{% extends "game_horse/base.html" %}
+{% load static_version %}
+{% block game %}
+<div class="hero"><canvas id="hero"></canvas><div class="w"><h1>Flat Jumpers</h1><p>Run a stable, season after season.</p></div></div>
+<div class="w play">
+  <div class="line sp"><h2>Saved games</h2><a class="go" href="{% url 'horse_new' %}">New game</a></div>
+  <div class="list">
+    {% for row in rows %}
+    <div class="save">
+      <div>
+        <h3>{{ row.game.name }}</h3>
+        <p>Season {{ row.game.season }}, meeting {{ row.game.meeting }} of 16 at {{ row.course }}</p>
+        <p class="mute">Played by {{ row.people|join:", " }}. Last saved {{ row.game.updated_at|date:"j M Y, H:i" }}</p>
+      </div>
+      <div class="line">
+        <a class="go" href="{% url 'horse_play' row.game.pk %}">Continue</a>
+        <button class="alt" type="button" data-bs-toggle="modal" data-bs-target="#delete-{{ row.game.pk }}">Delete</button>
+      </div>
+    </div>
+    {% empty %}
+    <p style="padding:18px 0">You have no saved games yet. Start one and it saves itself after every race.</p>
+    {% endfor %}
+  </div>
+  <p class="mute" style="margin-top:22px">The <a href="{% url 'horse' %}">original version</a> is still here. It doesn't save.</p>
+</div>
+{% endblock %}
+{% block additional %}
+{% for row in rows %}
+<div class="modal fade" id="delete-{{ row.game.pk }}" tabindex="-1" aria-labelledby="delete-title-{{ row.game.pk }}" aria-hidden="true">
+  <div class="modal-dialog"><form class="modal-content" method="post" action="{% url 'horse_delete' row.game.pk %}">
+    {% csrf_token %}
+    <div class="modal-header"><h5 class="modal-title" id="delete-title-{{ row.game.pk }}">Delete {{ row.game.name }}?</h5></div>
+    <div class="modal-body">All its horses, results and past seasons will be lost. This can't be undone.</div>
+    <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Keep it</button><button class="btn btn-danger">Delete game</button></div>
+  </form></div>
+</div>
+{% endfor %}
+<script src="{% static_version 'js/flat_jumpers/art.js' %}"></script>
+<script>{ const draw = () => FJArt.hero(document.getElementById('hero')); draw(); addEventListener('resize', draw); }</script>
+{% endblock %}
