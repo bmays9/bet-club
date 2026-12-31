@@ -43,7 +43,27 @@
     const cond = (h) => {
         const c = condition(h),
             p = conditionPct(h);
-        return `<div class="cn ${c}"><span class="cl">${c}</span> <span class="mute">${h.seasonRuns} run${h.seasonRuns === 1 ? '' : 's'}</span><div class="meter"><i style="width:${p}%"></i></div></div>`;
+        const ran = !h.seasonRuns
+            ? 'Not run this season'
+            : h.rest < 1
+              ? 'Ran today'
+              : h.rest < 2
+                ? 'Ran last meeting'
+                : `Ran ${h.rest} meetings ago`;
+        return `<div class="cn ${c.replace(' ', '-')}"><span class="cl">${c}</span> <span class="mute">${h.seasonRuns} run${h.seasonRuns === 1 ? '' : 's'}</span><div class="meter"><i style="width:${p}%"></i></div><small class="mute">${ran}</small></div>`;
+    };
+    // The order for choosing runners. Big races go by rating and form at the distance. Other races put
+    // horses that are ready to run first. Horses already in another race, or not allowed in, go last.
+    const READY = ['Peak', 'Off peak', 'Rusty', 'Building', 'Tired', 'Overraced'];
+    const running = (h, r, at) => {
+        const place = !g.eligible(h, r)
+            ? 20
+            : at >= 0 && at !== r.i
+              ? 10
+              : big(r)
+                ? 0
+                : READY.indexOf(condition(h));
+        return place * 1000 - HR.publicEst(h, r.d);
     };
     const big = (r) => r.cls < 3;
     const trip = (h, now, soon = []) => {
@@ -57,8 +77,10 @@
     const price = (o) => (o[0] === o[1] ? 'Evens' : o.join('/'));
     const cls = (c) => (c === 1 ? '<span class="g1">Class 1</span>' : 'Class ' + c);
     /* ---------- saving ---------- */
+    // The game saves when it is made and at the end of every meeting. `waiting` is the game as it was
+    // then, so a save that has to be tried again never picks up half a meeting.
     let revision = SAVED.revision,
-        dirty = false,
+        waiting = null,
         busy = false,
         timer = 0,
         stop = false;
@@ -66,16 +88,17 @@
         $('keep').innerHTML = html;
         $('keep').classList.toggle('bad', !!bad);
     };
-    function save(now) {
+    function save() {
         if (stop) return;
-        dirty = true;
+        waiting = JSON.stringify({ game: g, ui });
         clearTimeout(timer);
-        timer = setTimeout(send, now ? 0 : 1500);
+        send();
     }
     async function send() {
-        if (busy || !dirty || stop) return;
+        if (busy || !waiting || stop) return;
         busy = true;
-        dirty = false;
+        const sent = waiting;
+        waiting = null;
         keep('Saving');
         let wait = 0;
         try {
@@ -85,13 +108,13 @@
                     'Content-Type': 'application/json',
                     'X-CSRFToken': document.querySelector('[name=csrfmiddlewaretoken]').value,
                 },
-                body: JSON.stringify({ revision, state: { game: g, ui } }),
+                body: `{"revision":${revision},"state":${sent}}`,
             });
             if (res.status === 409) {
                 stop = true;
                 keep('This game was played somewhere else. <a href="">Load the latest</a>', true);
             } else if (res.redirected || res.status === 403) {
-                dirty = true;
+                waiting ??= sent;
                 wait = 8000;
                 keep(
                     `Not saved, you are logged out. <a href="${FJ_URLS.login}" target="_blank">Log in</a> and it will try again`,
@@ -103,18 +126,19 @@
                 keep('Saved');
             }
         } catch (e) {
-            dirty = true;
+            waiting ??= sent;
             wait = 5000;
             keep('Not saved, trying again', true);
         }
         busy = false;
-        if (dirty && !stop) {
+        if (waiting && !stop) {
             clearTimeout(timer);
             timer = setTimeout(send, wait);
         }
     }
     addEventListener('beforeunload', (e) => {
-        if ((dirty || busy) && !stop) e.preventDefault();
+        const midway = ui.field || Object.values(ui.ent).some((l) => l.flat().length);
+        if ((waiting || busy || midway) && !stop) e.preventDefault();
     });
     function load() {
         if (SAVED.state) {
@@ -126,7 +150,7 @@
         }
         g = new Game(crypto.getRandomValues(new Int32Array(1))[0], D, SAVED.stables);
         ui = { v: 'meeting', tab: null, sel: 0, turn: 0, better: 0, ent: {}, field: null, race: 0, bets: [] };
-        save(true);
+        save();
     }
     const going = () => GOING[g.goings[g.m]].replace('-', ' to ');
     /* ---------- views ---------- */
@@ -154,7 +178,6 @@
         go = (v) => {
             ui.v = v;
             ui.tab = null;
-            save(true);
             show();
         };
     const standings = () => {
@@ -169,11 +192,11 @@
                 .races()
                 .map(
                     (r) =>
-                        `<div class="race"><b>${TIME[r.i]}</b><div><b>${esc(r.name)}</b><div class="mute">${cls(r.cls)}, ${DIST[r.d]}</div></div><b class="d r">${DIST[r.d]}</b><b class="r">${gbp(r.prize)}</b></div>`,
+                        `<div class="race"><b>${TIME[r.i]}</b><div><b>${esc(r.name)}</b><div class="mute">${cls(r.cls)}, ${DIST[r.d]}${r.young ? ', 3 and 4-year-olds' : ''}</div></div><b class="d r">${DIST[r.d]}</b><b class="r">${gbp(r.prize)}</b></div>`,
                 )
                 .join(
                     '',
-                )}</div></section><section><h2>Standings</h2><div style="margin-top:8px">${standings()}</div><h2 style="margin-top:28px">${people().length > 1 ? esc(me().name) : 'Your horses'}</h2><div class="stat"><span><b class="Peak">${c(['Peak'])}</b>at their peak</span><span><b class="Building">${c(['Building', 'Rusty'])}</b>building fitness</span><span><b class="Tired">${c(['Tired', 'Overraced'])}</b>need a rest</span></div></section></div>`;
+                )}</div></section><section><h2>Standings</h2><div style="margin-top:8px">${standings()}</div><h2 style="margin-top:28px">${people().length > 1 ? esc(me().name) : 'Your horses'}</h2><div class="stat"><span><b class="Peak">${c(['Peak'])}</b>at their peak</span><span><b class="Building">${c(['Building', 'Rusty'])}</b>building fitness</span><span><b class="Off-peak">${c(['Off peak'])}</b>off their peak</span><span><b class="Tired">${c(['Tired', 'Overraced'])}</b>need a rest</span></div></section></div>`;
         },
         entries() {
             const ahead = [1, 2, 3].map((k) => g.m + k).filter((m) => m < 16),
@@ -197,29 +220,30 @@
                 fee = feeOf(E),
                 all = people(),
                 nxt = all[ui.turn + 1];
-            const score = (h) => HR.publicEst(h, r.d) - HR.condPen(h) + (g.eligible(h, r) ? 0 : -500);
-            const l = g.horses.filter((h) => h.owner === me().name).sort((a, b) => score(b) - score(a));
+            const l = g.horses
+                .filter((h) => h.owner === me().name)
+                .sort((a, b) => running(a, r, inR(a.id)) - running(b, r, inR(b.id)));
             return `<div class="w play"><div class="line sp"><div><h1>${all.length > 1 ? esc(me().name) + ': choose runners' : 'Choose your runners'}</h1><p class="mute">Up to three in each race. A horse can run once at each meeting.</p></div><div class="line"><button class="alt" id="auto">Suggest runners</button><button class="alt" id="clear">Clear</button>${ui.turn ? '<button class="alt" id="prev">Back</button>' : ''}<button class="go" id="declare">${nxt ? 'Next: ' + esc(nxt.name) : 'Go racing'}</button></div></div>
- <div class="tabs">${rs.map((x) => `<button data-sel="${x.i}" aria-pressed="${x.i === ui.sel}"><b>${TIME[x.i]} ${DIST[x.d]}</b>Class ${x.cls}, ${gbp(x.prize)}<span class="pips">${[0, 1, 2].map((k) => `<i class="${E[x.i][k] ? 'on' : ''}"></i>`).join('')}</span></button>`).join('')}</div>
+ <div class="tabs">${rs.map((x) => `<button data-sel="${x.i}" aria-pressed="${x.i === ui.sel}"><b>${TIME[x.i]} ${DIST[x.d]}</b>Class ${x.cls}, ${gbp(x.prize)}${x.young ? '<br>Ages 3 and 4' : ''}<span class="pips">${[0, 1, 2].map((k) => `<i class="${E[x.i][k] ? 'on' : ''}"></i>`).join('')}</span></button>`).join('')}</div>
  <section class="ahead">${
      ahead.length
          ? `<h3>Next meeting: ${esc(D.meetings[ahead[0]])}</h3><div class="next">${g
                .races(ahead[0])
                .map(
                    (x) =>
-                       `<span class="${big(x) ? 'big' : ''}"><b>${DIST[x.d]}</b>Class ${x.cls}, ${gbp(x.prize)}</span>`,
+                       `<span class="${big(x) ? 'big' : ''}"><b>${DIST[x.d]}</b>Class ${x.cls}, ${gbp(x.prize)}${x.young ? '<br>Ages 3 and 4' : ''}</span>`,
                )
                .join(
                    '',
                )}</div>${later.length ? `<p>Big races after that: ${later.map((x) => `<b>${DIST[x.d]}</b> at ${esc(D.meetings[x.m])} (Class ${x.cls}, ${gbp(x.prize)})`).join(', ')}.</p>` : ''}`
          : '<h3>This is the last meeting of the season</h3><p>Every horse is rested before the next one.</p>'
  }</section>
- <div class="line sp"><h2>${esc(r.name)}</h2><span>${n} runner${n === 1 ? '' : 's'}, entry fees ${gbp(fee)}</span></div><p class="mute">${r.cls > 2 ? `For horses rated ${HR.CLASS_MAX[r.cls]} or lower.` : `For horses rated ${HR.CLASS_MIN[r.cls]} or higher.`} Going: ${going()}. Dark green marks a horse's best distances so far.${soon.length ? ' A gold bar marks a distance with a big race at the next meeting.' : ''}</p><p class="msg" id="msg" role="status"></p>
+ <div class="line sp"><h2>${esc(r.name)}</h2><span>${n} runner${n === 1 ? '' : 's'}, entry fees ${gbp(fee)}</span></div><p class="mute">${r.young ? 'For 3 and 4-year-olds only.' : r.cls > 2 ? `For horses rated ${HR.CLASS_MAX[r.cls]} or lower.` : `For horses rated ${HR.CLASS_MIN[r.cls]} or higher.`} Going: ${going()}. ${big(r) ? 'Listed by rating and form at this distance.' : 'Listed with horses ready to run first.'} Dark green marks a horse's best distances so far.${soon.length ? ' A gold bar marks a distance with a big race at the next meeting.' : ''}</p><p class="msg" id="msg" role="status"></p>
  <div class="list" style="margin-top:0">${l
      .map((h) => {
          const at = inR(h.id),
              ok = g.eligible(h, r);
-         return `<div class="h ${at === ui.sel ? 'in' : ''} ${ok ? '' : 'no'}">${silk(h.owner, 34)}<div><button class="nm" data-h="${h.id}">${esc(h.name)}</button><div class="mute">Age ${h.age}, form <span class="form">${form(h)}</span></div></div>${cond(h)}${trip(h, r.d, soon)}<div class="or r"><b>${h.or}</b><div class="mute">rating</div></div><div class="act">${ok || at >= 0 ? `<button class="${at === ui.sel ? 'go' : 'alt'}" style="width:100%;padding:8px" data-e="${h.id}">${at < 0 ? 'Enter' : at === ui.sel ? 'Entered' : 'In ' + TIME[at]}</button>` : `<span class="mute">${h.runs ? `Rated too ${h.or > 100 ? 'high' : 'low'}` : 'Must race first'}</span>`}</div></div>`;
+         return `<div class="h ${at === ui.sel ? 'in' : ''} ${ok ? '' : 'no'}">${silk(h.owner, 34)}<div><button class="nm" data-h="${h.id}">${esc(h.name)}</button><div class="mute">Age ${h.age}, form <span class="form">${form(h)}</span></div></div>${cond(h)}${trip(h, r.d, soon)}<div class="or r"><b>${h.or}</b><div class="mute">rating</div></div><div class="act">${ok || at >= 0 ? `<button class="${at === ui.sel ? 'go' : 'alt'}" style="width:100%;padding:8px" data-e="${h.id}">${at < 0 ? 'Enter' : at === ui.sel ? 'Entered' : 'In ' + TIME[at]}</button>` : `<span class="mute">${r.young && h.age > 4 ? 'Too old' : h.runs ? `Rated too ${h.or > 100 ? 'high' : 'low'}` : 'Must race first'}</span>`}</div></div>`;
      })
      .join('')}</div></div>`;
         },
@@ -290,7 +314,7 @@
         },
         end() {
             const e = ui.end;
-            return `<div class="w play"><div class="win">${silk(e.champ, 110)}<div><p class="mute">Season ${g.season - 1} champion</p><h1>${esc(e.champ)}</h1><p>${gbp(e.net)} profit from ${e.wins} wins</p></div></div><div class="two" style="margin-top:24px"><section><h2>Retired</h2>${e.out.map((h) => `<p style="padding:8px 0"><b>${esc(h.name)}</b><br><span class="mute">${people().length > 1 ? esc(h.owner) + ', ' : ''}${h.runs} runs, ${h.wins} wins, ${gbp(h.money)}</span></p>`).join('') || '<p>No retirements this year.</p>'}</section><section><h2>New four-year-olds</h2>${e.inn.map((id) => `<p style="padding:8px 0"><button class="nm" data-h="${id}">${esc(hs(id).name)}</button>${people().length > 1 ? `<br><span class="mute">${esc(hs(id).owner)}</span>` : ''}</p>`).join('') || '<p>None this year.</p>'}</section></div><button class="go" data-go="meeting" style="margin-top:22px">Start season ${g.season}</button></div>`;
+            return `<div class="w play"><div class="win">${silk(e.champ, 110)}<div><p class="mute">Season ${g.season - 1} champion</p><h1>${esc(e.champ)}</h1><p>${gbp(e.net)} profit from ${e.wins} wins</p></div></div><div class="two" style="margin-top:24px"><section><h2>Retired</h2>${e.out.map((h) => `<p style="padding:8px 0"><b>${esc(h.name)}</b><br><span class="mute">${people().length > 1 ? esc(h.owner) + ', ' : ''}${h.runs} runs, ${h.wins} wins, ${gbp(h.money)}</span></p>`).join('') || '<p>No retirements this year.</p>'}</section><section><h2>New three-year-olds</h2>${e.inn.map((id) => `<p style="padding:8px 0"><button class="nm" data-h="${id}">${esc(hs(id).name)}</button>${people().length > 1 ? `<br><span class="mute">${esc(hs(id).owner)}</span>` : ''}</p>`).join('') || '<p>None this year.</p>'}</section></div><button class="go" data-go="meeting" style="margin-top:22px">Start season ${g.season}</button></div>`;
         },
     };
     /* ---------- play ---------- */
@@ -336,7 +360,7 @@
                 ? 'half a length'
                 : Math.round(l * 2) / 2 + (l < 1.25 ? ' length' : ' lengths');
     };
-    // The result is worked out and saved before the race is shown, so reloading can't change it
+    // The result is worked out before the race is shown
     function settle() {
         const r = g.races()[ui.race],
             f = ui.field[ui.race].map(hs),
@@ -463,9 +487,9 @@
                     })),
                 inn: g.horses.filter((h) => human(h.owner) && !old.has(h.id)).map((h) => h.id),
             };
-            return go('end');
-        }
-        go('meeting');
+            go('end');
+        } else go('meeting');
+        save();
     }
     function sheet(n) {
         const h = hs(n) || g.retired.find((x) => x.id === n);
@@ -596,7 +620,7 @@
         if (msg) {
             if ($('msg')) $('msg').textContent = msg;
             if ($('stake') && typed) $('stake').value = typed;
-        } else if (!ui.tab) save();
+        }
         ret();
     });
     $('dlg').addEventListener('click', (e) => {

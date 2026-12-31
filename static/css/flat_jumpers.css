@@ -241,7 +241,7 @@
 }
 #fj .h {
     display: grid;
-    grid-template-columns: 40px minmax(120px, 1.1fr) 128px minmax(248px, 1.5fr) 46px 104px;
+    grid-template-columns: 40px minmax(120px, 1.1fr) 150px minmax(248px, 1.5fr) 46px 104px;
     gap: 14px;
     align-items: center;
     border-bottom: 1px solid var(--line);
@@ -279,6 +279,7 @@
     color: var(--peak);
 }
 #fj .Building,
+#fj .Off-peak,
 #fj .Rusty {
     color: var(--warm);
 }

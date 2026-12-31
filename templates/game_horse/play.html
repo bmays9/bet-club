@@ -3,7 +3,7 @@
 {% block game %}
 <div class="top"><div class="w bar"><b>{{ game.name }}</b><nav id="nav" aria-label="Game"></nav><span class="purse" id="purse"></span><span class="keep" id="keep" role="status"></span></div></div>
 <div id="app"><p class="w play">Loading the game.</p></div>
-<div class="foot"><div class="w line sp"><span>The game saves itself as you play.</span><a href="{% url 'horse_games' %}">All saved games</a></div></div>
+<div class="foot"><div class="w line sp"><span>The game saves itself at the end of every meeting.</span><a href="{% url 'horse_games' %}">All saved games</a></div></div>
 <dialog id="dlg" aria-label="Horse details"><div id="dlgb"></div></dialog>
 {% endblock %}
 {% block additional %}

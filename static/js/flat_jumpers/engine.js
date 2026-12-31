@@ -80,7 +80,7 @@
         };
         return u;
     }
-    const AGE = { 4: -7, 5: -3, 6: 0, 7: 0, 8: 0, 9: -4, 10: -9 };
+    const AGE = { 3: -11, 4: -7, 5: -3, 6: 0, 7: 0, 8: 0, 9: -4, 10: -9 };
     function makeHorse(R, name, owner, age, id) {
         const ability = Math.max(68, Math.min(134, R.n(100, 11)));
         let n = 1;
@@ -106,7 +106,7 @@
             hi,
             going: [0, 1, 1, 2, 2, 2, 3, 3, 4][R.i(9)],
             or: 0, // the public rating: nothing is known until a horse has raced
-            fit: 38 + R.i(13),
+            rest: 0,
             fatigue: 0,
             wear: 0,
             seasonRuns: 0,
@@ -128,16 +128,23 @@
                 : 1.5
             : [0, 12, 22, 32][Math.min(3, d < h.lo ? h.lo - d : d - h.hi)];
     const fatigueTotal = (h) => h.fatigue + h.wear;
-    const condPen = (h) => (100 - h.fit) * 0.16 + fatigueTotal(h) * 0.5;
+    // Fitness is mostly about rest. h.rest counts the meetings since a horse last ran, so 1 means it ran
+    // at the previous meeting. Tiredness from a race fades over about three meetings, when the horse is
+    // at its peak for two meetings. Left longer it goes off its peak and then rusty.
+    // Running again too soon piles tiredness on tiredness, and running often adds wear for the season.
+    const RUSTY = 8.5,
+        IDLE = [0, 0, 0, 0, 0.5, 3.5, 6];
+    const idlePen = (h) => (h.seasonRuns ? (IDLE[h.rest] ?? RUSTY) : RUSTY);
+    const condPen = (h) => idlePen(h) + fatigueTotal(h) * 0.5;
     function condition(h) {
         const f = fatigueTotal(h);
         if (!h.seasonRuns) return 'Rusty'; // no horse is fit until it has run this season
         if (f >= 32) return 'Overraced';
-        if (condPen(h) <= 7) return 'Peak';
-        if (f * 0.5 > (100 - h.fit) * 0.16) return 'Tired';
-        return h.fit < 62 ? 'Rusty' : 'Building';
+        if (f >= 13) return 'Tired';
+        if (f >= 7) return 'Building';
+        return h.rest < 5 ? 'Peak' : h.rest < 7 ? 'Off peak' : 'Rusty';
     }
-    const conditionPct = (h) => Math.max(5, Math.round(100 - condPen(h) * 3.3));
+    const conditionPct = (h) => Math.max(4, Math.round(100 - condPen(h) * 5.5));
     const goingPen = (h, g) => Math.min(9, 3 * Math.abs(h.going - g));
     const trueRating = (h, d, g) => h.ability + AGE[h.age] - tripPen(h, d) - goingPen(h, g) - condPen(h);
     // what anyone can work out from the form book. Never reads ability, trip or going
@@ -162,15 +169,15 @@
     // The less a horse has shown at a distance, the more it might surprise there
     const doubt = (h, d) => DOUBT[0] + DOUBT[1] / (1 + DOUBT[2] * formBook(h, d).seen);
     function racePrep(h) {
-        h.fit = Math.max(30, h.fit - 5);
+        h.rest++;
         h.fatigue *= 0.55;
     }
     function afterRace(h, d) {
-        h.fit = Math.min(100, h.fit + 30);
+        h.rest = 0;
         h.fatigue += 24 + FUR[d] * 0.45;
         h.seasonRuns++;
         h.runs++;
-        if (h.seasonRuns > 6) h.wear += 5;
+        if (h.seasonRuns > 6) h.wear += 4;
     }
     function price(R, ests, spreads) {
         const N = 600,
@@ -250,7 +257,7 @@
             this.retired = [];
             this.horses = [];
             for (const p of this.players)
-                for (let k = 0; k < 24; k++) this.horses.push(this.newHorse(p.name, 4 + (k % 7)));
+                for (let k = 0; k < 24; k++) this.horses.push(this.newHorse(p.name, 3 + (k % 8)));
             this.newGoing();
         }
         toJSON() {
@@ -275,6 +282,8 @@
             g.horses = j.horses.map((h) => ({
                 ...h,
                 or: h.runs ? h.or : 0, // the first games gave unraced horses a rating
+                // they also kept fitness another way, so the rest is worked out from the last run
+                rest: h.rest ?? (h.seasonRuns && h.hist.length ? j.m - h.hist.at(-1)[1] : 0),
                 hist: h.hist.map((a) => Object.fromEntries(RUN.map((k, i) => [k, a[i]]))),
             }));
             return g;
@@ -305,6 +314,8 @@
                 return {
                     i,
                     d: DIST.indexOf(this.data.distances[k]),
+                    // the first race of the season at each distance is for young horses
+                    young: this.data.distances.indexOf(this.data.distances[k]) === k,
                     cls: +this.data.raceclass[k],
                     prize: +this.data.prizemoney[k],
                     name: this.data.racenames[k],
@@ -312,7 +323,7 @@
             });
         }
         eligible(h, r) {
-            return h.or <= CLASS_MAX[r.cls] && h.or >= (CLASS_MIN[r.cls] || 0);
+            return (!r.young || h.age <= 4) && h.or <= CLASS_MAX[r.cls] && h.or >= (CLASS_MIN[r.cls] || 0);
         }
         aiEntries(p) {
             const [tol, vol] = p.style,
@@ -477,15 +488,24 @@
             }
             const out = [];
             this.fresh = [];
+            // Horses retire after their season at 10. Every stable gets at least three new ones, so if
+            // fewer than that are due, its oldest and lowest rated go too.
+            const leaving = new Set(
+                this.players.flatMap((p) => {
+                    const own = this.horses.filter((h) => h.owner === p.name),
+                        due = own.filter((h) => h.age >= 10).length;
+                    return own.sort((a, b) => b.age - a.age || a.or - b.or).slice(0, Math.max(3, due));
+                }),
+            );
             this.horses = this.horses.map((h) => {
                 h.age++;
-                if (h.age > 10) {
+                if (leaving.has(h)) {
                     out.push(h);
                     h.retired = this.season;
                     h.hist = [];
-                    return this.newHorse(h.owner, 4);
+                    return this.newHorse(h.owner, 3);
                 }
-                h.fit = 38 + this.R.i(13);
+                h.rest = 0;
                 h.fatigue = 0;
                 h.wear = 0;
                 h.seasonRuns = h.seasonWins = h.seasonMoney = 0;
