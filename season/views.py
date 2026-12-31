@@ -24,8 +24,8 @@ from season.prize_config import (
 )
 from season.services.create_game import create_season_game
 from season.services.form import (
-    LAST_GAMES, form_table, form_tables, ladder_rows, match_form, places_gained,
-    points_history, ranking_points, spread,
+    LAST_GAMES, form_table, form_tables, ladder_rows, match_form, points_history,
+    ranking_points, spread,
 )
 from season.services.money import game_batches, get_awards, player_totals
 from season.services.monthly import MonthNotReady, current_month_picks, month_scores
@@ -163,10 +163,6 @@ def season_overall(request):
     tables = form_tables(
         selected_game, [p["player_game"] for p in overall_list], batches,
     ) if overall_list else []
-    by_title = {table["title"]: table["rows"] for table in tables}
-    moved = places_gained(by_title["Season"], by_title["Week"]) if "Week" in by_title else {}
-    for player in overall_list:
-        player["moved"] = moved.get(player["player_game"].id)
 
     ctx.update({
         "overall": overall_list,
@@ -174,7 +170,6 @@ def season_overall(request):
         "league_codes": [LEAGUE_CODE_MAP.get(lg.name, lg.code) for lg in leagues],
         "league_ladders": _league_ladders(leagues, scores, overall_list, rows),
         "form_tables": tables,
-        "moved": bool(moved),
         "history": _history(request.user, selected_game, batches, overall_list, ctx["colours"]),
         "summary": _my_summary(request.user, selected_game, batches, overall_list),
         "league_ranks": league_ranks,
@@ -585,6 +580,13 @@ def _history(user, game, batches, players, colours):
     dates, points = points_history(game, batches)
     if not dates:
         return None
+    places = {
+        pg_id: [
+            1 + sum(other[week] > mine[week] for other in points.values())
+            for week in range(len(dates))
+        ]
+        for pg_id, mine in points.items()
+    }
     return {
         "dates": [date_format(localtime(d), "j M") for d in dates],
         "players": [
@@ -593,6 +595,7 @@ def _history(user, game, batches, players, colours):
                 "colour": colours[p["player_game"].id],
                 "me": p["player_game"].user_id == user.id,
                 "points": [float(x) for x in points[p["player_game"].id]],
+                "places": places[p["player_game"].id],
             }
             for p in players if p["player_game"].id in points
         ],

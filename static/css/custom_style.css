@@ -1709,7 +1709,7 @@ a.ladder-chip:hover .season-name,
 .ladder-row {
     display: grid;
     grid-template-columns:
-        1.7rem 1.7rem minmax(3.5rem, 1fr) 2.7rem 3.5rem 4.4rem
+        1.7rem minmax(3.5rem, 1fr) 2.7rem 3.5rem 4.4rem
         repeat(var(--leagues), minmax(1.5rem, 1.9rem));
     align-items: center;
     text-align: center;
@@ -1897,36 +1897,13 @@ a.ladder-chip:hover .season-name,
     color: #fff;
 }
 
-.season-moved {
-    font-size: 0.72rem;
-    font-weight: 700;
-    white-space: nowrap;
-}
-
 .season-owner {
     background-color: var(--player);
 }
 
-/* Points chart */
-.season-key {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.2rem 1rem;
-    font-size: 0.8rem;
-}
-
-.season-key i {
-    display: inline-block;
-    width: 1rem;
-    height: 3px;
-    margin-right: 0.35rem;
-    vertical-align: middle;
-    background-color: var(--player-line);
-}
-
+/* Places chart: a row for each player, so the lines never lie on each other */
 .season-chart {
     position: relative;
-    height: 300px;
     touch-action: pan-y;
 }
 
@@ -1936,35 +1913,52 @@ a.ladder-chip:hover .season-name,
     height: 100%;
 }
 
+.season-chart svg:focus:not(:focus-visible) {
+    outline: none;
+}
+
 .season-chart text {
     font-size: 12px;
     fill: #44545e;
-}
-
-.season-chart .grid {
-    stroke: #e3e9ec;
 }
 
 .season-chart .cursor {
     stroke: #8fa3ad;
 }
 
-.season-chart path {
+.season-chart .line {
+    cursor: pointer;
+}
+
+.season-chart .line path {
     fill: none;
     stroke: var(--player-line);
-    stroke-width: 2;
+    stroke-width: 3;
     stroke-linejoin: round;
     stroke-linecap: round;
 }
 
+.season-chart .line circle {
+    fill: var(--player-line);
+    stroke: #fff;
+    stroke-width: 2;
+}
+
+.season-chart .line text {
+    font-size: 13px;
+    font-weight: 700;
+    fill: #212529;
+}
+
 /* Only eight line colours can be told apart, so the 9th and 10th are dashed */
-.season-chart path.player-9,
-.season-chart path.player-10 {
+.season-chart .player-9 path,
+.season-chart .player-10 path {
     stroke-dasharray: 6 5;
 }
 
-.season-chart path.me {
-    stroke-width: 3.5;
+/* One player picked out: the others stay, but faintly */
+.season-chart .faint {
+    opacity: 0.18;
 }
 
 .season-tip {
@@ -1979,9 +1973,21 @@ a.ladder-chip:hover .season-name,
     white-space: nowrap;
 }
 
-.season-tip strong {
-    display: inline-block;
-    min-width: 3.4rem;
+.season-tip div {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.season-tip i {
+    width: 1rem;
+    height: 3px;
+    background-color: var(--player-line);
+}
+
+.season-tip span {
+    margin-left: auto;
+    padding-left: 0.6rem;
 }
 
 .season-months {
@@ -2062,7 +2068,7 @@ a.ladder-chip:hover .season-name,
 
     .ladder-row {
         grid-template-columns:
-            1.3rem 1.6rem minmax(3rem, 1fr) 2.5rem 3rem 3.7rem
+            1.4rem minmax(3rem, 1fr) 2.6rem 3rem 3.7rem
             repeat(var(--leagues), 1.35rem);
     }
 

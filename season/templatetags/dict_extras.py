@@ -15,8 +15,3 @@ def ordinal(number):
     if number % 100 in (11, 12, 13):
         return f"{number}th"
     return f"{number}{ {1: 'st', 2: 'nd', 3: 'rd'}.get(number % 10, 'th') }"
-
-
-@register.filter
-def absolute(number):
-    return abs(number)

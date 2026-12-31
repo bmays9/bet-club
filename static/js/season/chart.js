@@ -1,18 +1,23 @@
-// Points over the season: one line per player, with the numbers for a week
-// shown when it is pointed at, tapped, or reached with the arrow keys.
+// Places over the season: one row for each place, one line for each player.
+// Pointing at a week shows everyone's points; tapping a player picks them out.
 (function () {
-    const data = JSON.parse(document.getElementById('points-data').textContent);
-    const box = document.getElementById('points-chart');
-    const buttons = document.querySelectorAll('[data-view]');
+    const data = JSON.parse(document.getElementById('history-data').textContent);
+    const box = document.getElementById('places-chart');
     const NS = 'http://www.w3.org/2000/svg';
-    const EDGE = { left: 38, right: 10, top: 10, bottom: 24 };
-    const last = data.dates.length - 1;
-    let view = 'points';
-    let week = null;
+    const ROW = 34;       // height of a place
+    const WEEK = 38;      // least width of a week
+    const EDGE = { left: 26, top: 6, bottom: 26 };
+    const count = data.players.length;
+    let picked = null;    // the player picked out
 
-    // The most points anyone had in each week
-    const best = data.dates.map((_, i) => Math.max(...data.players.map(p => p.points[i])));
-    const values = p => (view === 'gap' ? p.points.map((v, i) => v - best[i]) : p.points);
+    // A row to itself for every player each week. Players level on points keep
+    // the order they were in, so lines never lie on top of each other.
+    let order = [...data.players].reverse();
+    const rows = new Map(data.players.map(p => [p, []]));
+    data.dates.forEach((_, i) => {
+        order = [...order].sort((a, b) => b.points[i] - a.points[i]);
+        order.forEach((p, row) => rows.get(p).push(row));
+    });
 
     function add(parent, tag, attributes, text) {
         const node = document.createElementNS(NS, tag);
@@ -22,79 +27,108 @@
         return node;
     }
 
-    function step(range) {
-        const rough = range / 5;
-        const size = Math.pow(10, Math.floor(Math.log10(rough)));
-        return [1, 2, 5, 10].map(n => n * size).find(n => n >= rough);
-    }
-
     function draw() {
         const width = box.clientWidth;
-        const height = box.clientHeight;
-        const all = data.players.flatMap(values);
-        const gap = step(Math.max(...all) - Math.min(...all, 0) || 1);
-        const low = Math.floor(Math.min(...all, 0) / gap) * gap;
-        const high = Math.max(Math.ceil(Math.max(...all) / gap) * gap, low + gap);
-        const x = i => EDGE.left + i / last * (width - EDGE.left - EDGE.right);
-        const y = v => EDGE.top + (high - v) / (high - low) * (height - EDGE.top - EDGE.bottom);
-
+        const height = EDGE.top + count * ROW + EDGE.bottom;
+        box.style.height = `${height}px`;
         box.replaceChildren();
         const svg = add(box, 'svg', {
             viewBox: `0 0 ${width} ${height}`, role: 'img', tabindex: 0,
-            'aria-label': view === 'gap' ? 'Points behind the leader, by week' : 'Points by week',
-        });
-        for (let v = low; v <= high + gap / 2; v += gap) {
-            add(svg, 'line', { class: 'grid', x1: EDGE.left, x2: width - EDGE.right, y1: y(v), y2: y(v) });
-            add(svg, 'text', { x: EDGE.left - 6, y: y(v) + 4, 'text-anchor': 'end' }, +v.toFixed(2));
-        }
-        // As many dates as fit, always with the latest
-        const every = Math.ceil(data.dates.length / Math.max(2, Math.floor(width / 80)));
-        for (let i = last; i >= 0; i -= every) {
-            add(svg, 'text', {
-                x: x(i), y: height - 6, 'text-anchor': i === last ? 'end' : i === 0 ? 'start' : 'middle',
-            }, data.dates[i]);
-        }
-        // Your own line last, so it's on top
-        [...data.players].sort((a, b) => a.me - b.me).forEach(p => {
-            const points = values(p).map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`);
-            add(svg, 'path', { d: points.join(''), class: `player-${p.colour}${p.me ? ' me' : ''}` });
+            'aria-label': 'Each player\'s place, week by week',
         });
 
-        const cursor = add(svg, 'line', { class: 'cursor', y1: EDGE.top, y2: height - EDGE.bottom, visibility: 'hidden' });
+        // Room on the right for the longest name
+        const names = data.players.map(p => {
+            const text = p.name.length > 14 ? `${p.name.slice(0, 13)}\u2026` : p.name;
+            const test = add(svg, 'text', { style: 'font: 700 13px sans-serif' }, text);
+            const size = test.getComputedTextLength();
+            test.remove();
+            return [text, size];
+        });
+        const right = Math.max(...names.map(n => n[1])) + 24;
+
+        // Show as many weeks as fit, counting back from the latest
+        const fit = Math.max(2, Math.floor((width - EDGE.left - right) / WEEK) + 1);
+        const every = Math.ceil(data.dates.length / fit);
+        const weeks = [];
+        for (let i = data.dates.length - 1; i >= 0; i -= every) weeks.unshift(i);
+        const last = weeks.length - 1;
+        const x = k => EDGE.left + 10 + k / last * (width - EDGE.left - 10 - right);
+        const y = row => EDGE.top + (row + 0.5) * ROW;
+
+        for (let row = 0; row < count; row++) {
+            if (row % 2 === 0) {
+                add(svg, 'rect', { x: 0, y: EDGE.top + row * ROW, width, height: ROW, fill: '#f3f6f8' });
+            }
+            add(svg, 'text', { x: 8, y: y(row) + 4 }, row + 1);
+        }
+        const labels = Math.ceil(weeks.length / Math.floor((width - right) / 56));
+        for (let k = last; k >= 0; k -= labels) {
+            add(svg, 'text', { x: x(k), y: height - 7, 'text-anchor': 'middle' }, data.dates[weeks[k]]);
+        }
+        const cursor = add(svg, 'line', {
+            class: 'cursor', y1: EDGE.top, y2: height - EDGE.bottom, visibility: 'hidden',
+        });
+
+        const lines = data.players.map((p, n) => {
+            const line = add(svg, 'g', { class: `line player-${p.colour}` });
+            const at = weeks.map(i => y(rows.get(p)[i]));
+            // Level out at each week, so a change of place is a clean S-shape
+            const path = at.map((top, k) => {
+                if (!k) return `M${x(0)} ${top}`;
+                const half = (x(k - 1) + x(k)) / 2;
+                return `C${half} ${at[k - 1]} ${half} ${top} ${x(k)} ${top}`;
+            });
+            add(line, 'path', { d: path.join('') });
+            at.forEach((top, k) => add(line, 'circle', { cx: x(k), cy: top, r: k === last ? 7 : 5 }));
+            add(line, 'text', { x: x(last) + 13, y: at[last] + 4 }, names[n][0]);
+            // An easier target than the name itself
+            add(line, 'rect', {
+                x: x(last) + 9, y: at[last] - ROW / 2, width: right, height: ROW, fill: 'transparent',
+            });
+            line.addEventListener('click', () => {
+                picked = picked === p ? null : p;
+                fade();
+            });
+            return [p, line];
+        });
+        function fade() {
+            lines.forEach(([p, line]) => line.classList.toggle('faint', picked !== null && picked !== p));
+        }
+        fade();
+
         const tip = document.createElement('div');
         tip.className = 'season-tip';
         tip.hidden = true;
         box.appendChild(tip);
+        let shown = null;
 
-        function show(i) {
-            week = i;
-            cursor.setAttribute('visibility', i === null ? 'hidden' : 'visible');
-            tip.hidden = i === null;
-            if (i === null) return;
-            cursor.setAttribute('x1', x(i));
-            cursor.setAttribute('x2', x(i));
-            tip.replaceChildren();
-            const date = document.createElement('div');
-            date.textContent = `Up to ${data.dates[i]}`;
-            tip.appendChild(date);
-            data.players.map(p => [p, values(p)[i]]).sort((a, b) => b[1] - a[1]).forEach(([p, v]) => {
+        function show(k) {
+            shown = k;
+            tip.hidden = k === null;
+            cursor.setAttribute('visibility', k === null ? 'hidden' : 'visible');
+            if (k === null) return;
+            cursor.setAttribute('x1', x(k));
+            cursor.setAttribute('x2', x(k));
+            tip.replaceChildren(`Points up to ${data.dates[weeks[k]]}`);
+            [...data.players].sort((a, b) => rows.get(a)[weeks[k]] - rows.get(b)[weeks[k]]).forEach(p => {
                 const row = document.createElement('div');
-                const value = document.createElement('strong');
-                row.className = `season-key player-${p.colour}`;
-                value.textContent = v.toFixed(2);
-                const name = document.createElement('span');
-                name.append(document.createElement('i'), value, p.name);
-                row.appendChild(name);
+                const points = document.createElement('span');
+                row.className = `player-${p.colour}`;
+                points.textContent = p.points[weeks[k]].toFixed(2);
+                row.append(document.createElement('i'), `${p.places[weeks[k]]}. ${p.name}`, points);
                 tip.appendChild(row);
             });
             // On the side of the line with more room
-            const left = x(i) > width / 2 ? x(i) - tip.offsetWidth - 10 : x(i) + 10;
+            const left = x(k) > width / 2 ? x(k) - tip.offsetWidth - 12 : x(k) + 12;
             tip.style.left = `${Math.max(0, left)}px`;
         }
 
         const point = e => {
-            const at = (e.clientX - box.getBoundingClientRect().left - EDGE.left) / (width - EDGE.left - EDGE.right);
-            show(Math.min(last, Math.max(0, Math.round(at * last))));
+            const at = e.clientX - box.getBoundingClientRect().left;
+            // Not over the names, which are for picking a player
+            if (at > x(last) + 9) return show(null);
+            show(Math.min(last, Math.max(0, Math.round((at - x(0)) / (x(last) - x(0)) * last))));
         };
         svg.addEventListener('pointermove', point);
         svg.addEventListener('pointerdown', point);
@@ -104,21 +138,12 @@
             const move = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
             if (!move) return;
             e.preventDefault();
-            show(week === null ? last : Math.min(last, Math.max(0, week + move)));
+            show(shown === null ? last : Math.min(last, Math.max(0, shown + move)));
         });
     }
 
-    buttons.forEach(button => button.addEventListener('click', () => {
-        view = button.dataset.view;
-        buttons.forEach(b => {
-            b.classList.toggle('active', b === button);
-            b.setAttribute('aria-pressed', b === button);
-        });
-        draw();
-    }));
-
     const table = document.getElementById('points-table');
-    for (let i = last; i >= 0; i--) {
+    for (let i = data.dates.length - 1; i >= 0; i--) {
         const row = table.insertRow();
         row.insertCell().textContent = data.dates[i];
         row.cells[0].className = 'text-start';

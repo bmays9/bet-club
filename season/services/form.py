@@ -160,32 +160,6 @@ def ranking_points(score):
     return score["points"]
 
 
-def places_gained(season, week):
-    """
-    Places each player has gained (or lost, if negative) in the last 7 days:
-    {player game id: places}. season and week are form tables. Empty if nobody
-    had played before then.
-    """
-    recent = {r["player_game"].id: r for r in week}
-    before = {}
-    any_played = False
-    for row in season:
-        last = recent[row["player_game"].id]
-        before[row["player_game"].id] = row["total"] - last["total"]
-        any_played |= row["won_played"] > last["won_played"]
-    if not any_played:
-        return {}
-
-    def place(points, everyone):
-        return 1 + sum(p > points for p in everyone)
-
-    now = {r["player_game"].id: r["total"] for r in season}
-    return {
-        pg_id: place(before[pg_id], before.values()) - place(now[pg_id], now.values())
-        for pg_id in now
-    }
-
-
 def points_history(game, batches):
     """
     Every player's points week by week, oldest first, from the saved tables:
@@ -234,7 +208,6 @@ def points_history(game, batches):
     weeks = sum(1 for played in played_by if played)
     if weeks < 2:
         return [], {}
-    weeks = min(weeks + 1, len(dates))  # start from nil
     return dates[:weeks][::-1], {
         pg_id: points[:weeks][::-1] for pg_id, points in history.items()
     }

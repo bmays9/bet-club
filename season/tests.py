@@ -546,19 +546,6 @@ class SeasonPrizeTests(TestCase):
         self.assertEqual(found, ["EPL1", "EPL7", "EPL2", "EPL8"])
         self.assertEqual(teams[1]["points"], 0)  # still shows its own points
 
-    def test_places_gained_in_the_last_week(self):
-        epl = self.leagues[0]
-        # Bob passes ann with this week's win
-        self.table(epl, at(11, 1), 4, [2, 1, 0, 0, 0, 0, 0, 0, 0])
-        self.result(epl, at(11, 14, 15), "EPL2", "X", 1, 0)
-        self.result(epl, at(11, 15, 15), "EPL2", "X", 1, 0)
-        self.table(epl, at(11, 15, 18), 6, [2, 3, 0, 0, 0, 0, 0, 0, 0])
-        self.client.force_login(self.users[0])
-        with mock.patch("django.utils.timezone.now", return_value=at(11, 16)):
-            overall = self.client.get(reverse("season_overall")).context["overall"]
-        self.assertEqual([(p["username"], p["moved"]) for p in overall],
-                         [("bob", 1), ("ann", -1), ("cat", 0)])
-
     def test_points_history_leaves_out_last_season(self):
         for league in self.leagues:
             self.table(league, at(5, 3), 38, [20] * 9)
@@ -566,11 +553,17 @@ class SeasonPrizeTests(TestCase):
             self.table(league, at(8, 22), 2, [2, 0, 0, 0, 0, 0, 1, 0, 0])
         self.client.force_login(self.users[0])
         history = self.client.get(reverse("season_overall")).context["history"]
-        self.assertEqual(history["dates"], ["8 Aug", "15 Aug", "22 Aug"])
+        self.assertEqual(history["dates"], ["15 Aug", "22 Aug"])
         ann = next(p for p in history["players"] if p["name"] == "ann")
         # Two leagues, each with 10 handicap points over 38 or 46 games
-        self.assertEqual(ann["points"], [0, 6.48, 6.96])
+        self.assertEqual(ann["points"], [6.48, 6.96])
         self.assertTrue(ann["me"])
+        self.assertEqual([p["places"] for p in history["players"]], [[1, 1], [2, 2], [2, 2]])
+
+    def test_styling_address_changes_with_the_file(self):
+        self.client.force_login(self.users[0])
+        page = self.client.get(reverse("season_overall"))
+        self.assertRegex(page.content.decode(), r"css/custom_style\.css\?v=[0-9a-f]{8}")
 
     def test_player_page_adds_up_and_is_private_to_the_group(self):
         self.play_october_and_november()

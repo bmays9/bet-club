@@ -95,7 +95,6 @@
         <div class="ladder" role="table" aria-label="Leaderboard">
             <div class="ladder-row ladder-head" role="row">
                 <span role="columnheader" aria-label="Position"></span>
-                <span role="columnheader" aria-label="Places gained"></span>
                 <span role="columnheader" class="text-start">Player</span>
                 <span role="columnheader">Games</span>
                 <span role="columnheader">Points</span>
@@ -106,7 +105,6 @@
                 {% for player in overall %}
                 <div class="ladder-row {% if player.player_game.user_id == user.id %}season-me{% endif %}" role="row" style="--row: {{ player.row }}">
                     <span role="cell">{{ player.place }}{% if player.tied %}={% endif %}</span>
-                    <span role="cell" class="season-moved">{% if player.moved > 0 %}<span class="text-success" title="Up {{ player.moved }} in the last 7 days">&#9650;{{ player.moved }}</span>{% elif player.moved < 0 %}<span class="text-danger" title="Down {{ player.moved|absolute }} in the last 7 days">&#9660;{{ player.moved|absolute }}</span>{% endif %}</span>
                     <span role="cell" class="text-start">{% include "season/_player.html" with pg=player.player_game %}</span>
                     <span role="cell">{{ player.games_played }}</span>
                     <strong role="cell">{{ player.total_points|floatformat:2 }}</strong>
@@ -139,7 +137,7 @@
     </section>
     {% endif %}
 </div>
-<p class="season-note">Tap a player to see their teams. {% if moved %}Arrows show places gained or lost in the last 7 days. {% endif %}The further apart two players are, the bigger the points gap between them. PL, CH, L1 and L2 are places in each league. Money is what each player would win or pay if the season ended today.</p>
+<p class="season-note">Tap a player to see their teams. The further apart two players are, the bigger the points gap between them. PL, CH, L1 and L2 are places in each league. Money is what each player would win or pay if the season ended today.</p>
 
 {% if history %}{% include "season/_history.html" %}{% endif %}
 
