@@ -60,13 +60,10 @@
             <li class="nav-item">
               <a class="nav-link {% if request.resolver_match.url_name == 'golf-events' %}active{%endif%}" href="{% url 'golf-events' %}">Golf</a>
             </li>
-            <li class="nav-item">
-              <a class="nav-link {% if '/horses/' in request.path %}active{%endif%}" href="{% url 'horse_games' %}">Horses</a>
-            </li>
             <li class="nav-item dropdown">
-              <a class="nav-link dropdown-toggle" data-bs-toggle="dropdown" href="#" role="button" aria-haspopup="true" aria-expanded="false">Play</a>
+              <a class="nav-link {% if '/horses/' in request.path %}active{% endif %} dropdown-toggle" data-bs-toggle="dropdown" href="#" role="button" aria-haspopup="true" aria-expanded="false">Games</a>
               <div class="dropdown-menu">
-                <a class="dropdown-item" href="{% url 'horse_games' %}">Horse Racing</a>
+                <a class="dropdown-item" href="{% url 'horse_games' %}">Horse racing</a>
               </div>
             </li>
             <li class="nav-item dropdown">
