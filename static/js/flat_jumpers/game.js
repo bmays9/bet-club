@@ -207,10 +207,21 @@
     }
     const ORD = (n) => n + (['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th');
     // The form behind a Class 1 race. Before the runners are known it covers the likeliest six.
-    function preview(r, field) {
-        const { runners, met, links } = g.preview(r, field);
+    function preview(m, r, field) {
+        const { runners, met, links } = g.preview(r, field),
+            old = g.pastWinners(m, r);
+        const past = `<h3>Previous winners</h3>${
+            old
+                .slice(0, 5)
+                .map((w) => {
+                    const back = runners.some((h) => h.id === w.id);
+                    return `<div class="line met past">${silk(w.owner, 28)}<div><b>${esc(w.name)}</b><div class="mute">Season ${w.season}, ${esc(w.owner)}${back ? (field ? '. Runs again today' : '. A contender again') : ''}</div></div></div>`;
+                })
+                .join('') ||
+            `<p>${g.season > 1 ? 'No earlier winner is on record.' : 'This is the first season, so there are none yet.'}</p>`
+        }`;
         if (runners.length < 2)
-            return '<p>Not enough horses have earned the rating for this race yet. Look again after a few meetings.</p>';
+            return `<p>Not enough horses have earned the rating for this race yet. Look again after a few meetings.</p>${past}`;
         const when = (x) =>
                 x.s === g.season ? '' : x.s === g.season - 1 ? ' last season' : ` in season ${x.s}`,
             place = (x) => `${esc(D.meetings[x.m])}${when(x)}`,
@@ -232,7 +243,7 @@
                 (h) =>
                     `<tr><td>${silk(h.owner, 30)}</td><td>${nm(h)}<div class="mute">${field ? `Form <span class="form">${form(h)}</span>` : esc(h.owner)}. ${wins(h)}${r.d >= HR.JUMPS && h.jumped ? '. ' + HR.jumping(h) : ''}</div></td>${field ? '' : `<td class="r">${h.or}</td>`}<td class="r"><b>${h.figs[r.d] ?? ''}</b></td>${field ? '' : `<td class="${condition(h).replace(' ', '-')}"><span class="cl">${condition(h)}</span></td>`}</tr>`,
             )
-            .join('')}</tbody></table></div><h3>Where they have met</h3>${
+            .join('')}</tbody></table></div>${past}<h3>Where they have met</h3>${
             met.slice(0, 5).map(line).join('') || '<p>None of these have raced each other yet.</p>'
         }${rest.length ? `<details><summary>Show ${rest.length} more</summary>${rest.map(line).join('')}</details>` : ''}${
             links.length
@@ -249,7 +260,7 @@
     function lookAt(m, i) {
         const r = g.races(m)[i];
         $('dlgb').innerHTML =
-            `<div class="line sp" style="flex-wrap:nowrap"><div><h2>${esc(r.name)}</h2><p class="mute">${esc(D.meetings[m])}, meeting ${m + 1}. ${cls(r.cls)}, ${DIST[r.d]} ${kind(r.d)}, ${gbp(r.prize)}</p></div><button class="alt" id="x">Close</button></div><div class="pre">${preview(r)}</div>`;
+            `<div class="line sp" style="flex-wrap:nowrap"><div><h2>${esc(r.name)}</h2><p class="mute">${esc(D.meetings[m])}, meeting ${m + 1}. ${cls(r.cls)}, ${DIST[r.d]} ${kind(r.d)}, ${gbp(r.prize)}</p></div><button class="alt" id="x">Close</button></div><div class="pre">${preview(m, r)}</div>`;
         $('dlg').showModal();
     }
     // Later meetings are kept to a line or two, so that today's races stand out
@@ -335,7 +346,7 @@
          return `<div class="runner"><span class="cloth">${k + 1}</span>${silk(h.owner, 36)}<div><button class="nm" data-h="${h.id}">${esc(h.name)}</button><div class="mute">${human(h.owner) ? '<b>' + esc(h.owner) + '</b>' : esc(h.owner)}, age ${h.age}, ${h.or ? 'rated ' + h.or : 'not rated yet'}, form <span class="form">${form(h)}</span></div>${leaps(h, r.d)}</div>${cond(h)}<button class="odds" data-pick="${k}" aria-pressed="${s === k}">${price(ui.odds[k])}</button></div>`;
      })
      .join('')}</div>
- <div><aside class="slip"><h2>Bet slip</h2>${who('data-better', ui.better)}${b ? `<p style="margin-top:10px"><b>${gbp(b.stake)} ${b.ew ? 'each way' : 'to win'}</b> on ${esc(hs(b.id).name)} at ${price(ui.odds[b.k])}.</p><button class="alt" id="unbet" style="margin-top:12px">Remove bet</button>` : s == null ? `<p class="mute" style="margin-top:8px">Pick a horse's odds to bet. One bet a race, up to ${gbp(max)}.</p>` : `<p style="margin-top:8px"><b>${esc(f[s].name)}</b> at ${price(ui.odds[s])}</p><div class="seg"><button data-ew="0" aria-pressed="${!ui.ew}">Win</button><button data-ew="1" aria-pressed="${!!ui.ew}" ${pl < 2 ? 'disabled' : ''}>Each way</button></div><label for="stake">Stake</label><input id="stake" type="number" inputmode="numeric" min="10" step="10" max="${max}" value="${ui.stake || 100}"><p id="ret" style="margin:10px 0"></p><button class="go" id="bet" style="width:100%">Place bet</button><p class="msg" id="msg" role="status"></p>`}<p class="mute" style="margin-top:12px">${pl < 2 ? 'Win only with this few runners.' : `Each way pays ${pl} places at 1/${fr} of the odds.`}</p></aside>${big(r) ? `<section class="pre beside" id="preview"><h2>Big race preview</h2>${preview(r, f)}</section>` : ''}</div></div></div>`;
+ <div><aside class="slip"><h2>Bet slip</h2>${who('data-better', ui.better)}${b ? `<p style="margin-top:10px"><b>${gbp(b.stake)} ${b.ew ? 'each way' : 'to win'}</b> on ${esc(hs(b.id).name)} at ${price(ui.odds[b.k])}.</p><button class="alt" id="unbet" style="margin-top:12px">Remove bet</button>` : s == null ? `<p class="mute" style="margin-top:8px">Pick a horse's odds to bet. One bet a race, up to ${gbp(max)}.</p>` : `<p style="margin-top:8px"><b>${esc(f[s].name)}</b> at ${price(ui.odds[s])}</p><div class="seg"><button data-ew="0" aria-pressed="${!ui.ew}">Win</button><button data-ew="1" aria-pressed="${!!ui.ew}" ${pl < 2 ? 'disabled' : ''}>Each way</button></div><label for="stake">Stake</label><input id="stake" type="number" inputmode="numeric" min="10" step="10" max="${max}" value="${ui.stake || 100}"><p id="ret" style="margin:10px 0"></p><button class="go" id="bet" style="width:100%">Place bet</button><p class="msg" id="msg" role="status"></p>`}<p class="mute" style="margin-top:12px">${pl < 2 ? 'Win only with this few runners.' : `Each way pays ${pl} places at 1/${fr} of the odds.`}</p></aside>${big(r) ? `<section class="pre beside" id="preview"><h2>Big race preview</h2>${preview(g.m, r, f)}</section>` : ''}</div></div></div>`;
         },
         run() {
             return `<div class="track"><canvas id="track"></canvas><div class="call" id="call"></div><i class="pr" id="pr"></i></div><div class="w play line sp"><div><h2>${TIME[ui.race]} ${esc(g.races()[ui.race].name)}</h2><p class="mute" id="togo" role="status"></p></div><button class="alt" id="skip">Skip to result</button></div>`;

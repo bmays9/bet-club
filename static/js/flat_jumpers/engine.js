@@ -302,6 +302,7 @@
             this.fresh = [];
             this.nextId = 1;
             this.retired = [];
+            this.winners = []; // every Class 1 and 2 winner: season, meeting, distance, horse id, name, stable
             this.horses = [];
             for (const p of this.players)
                 for (let k = 0; k < 24; k++) this.horses.push(this.newHorse(p.name, 3 + (k % 8)));
@@ -318,6 +319,7 @@
                 nextId: this.nextId,
                 horses: this.horses.map((h) => ({ ...h, hist: h.hist.map((r) => RUN.map((k) => r[k])) })),
                 retired: this.retired,
+                winners: this.winners,
                 goings: this.goings,
             };
         }
@@ -335,7 +337,24 @@
                 ...(h.jump === undefined && { jump: g.R.n(), jumped: 0, jmarks: 0, falls: 0 }),
                 hist: h.hist.map((a) => Object.fromEntries(RUN.map((k, i) => [k, a[i]]))),
             }));
+            // older games kept no list, so it starts with the wins still in the horses' own records
+            g.winners =
+                j.winners ||
+                g.horses
+                    .flatMap((h) =>
+                        h.hist
+                            .filter((r) => r.pos === 1 && r.c < 3)
+                            .map((r) => [r.s, r.m, r.d, h.id, h.name, h.owner]),
+                    )
+                    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
             return g;
+        }
+        // Past winners of a race, latest first. A meeting never has two races at one distance.
+        pastWinners(m, r) {
+            return this.winners
+                .filter((w) => w[0] < this.season && w[1] === m && w[2] === r.d)
+                .map(([season, , , id, name, owner]) => ({ season, id, name, owner }))
+                .reverse();
         }
         // once every name has been used, a new horse is named after one that has retired
         newHorse(owner, age) {
@@ -485,6 +504,7 @@
                     h.wins++;
                     h.seasonWins++;
                     if (r.cls === 1) h.big++;
+                    if (r.cls < 3) this.winners.push([this.season, this.m, r.d, h.id, h.name, h.owner]);
                 }
                 const fig = x.fell ? null : Math.round(x.v + condPen(h) * 0.3);
                 // the first run sets the rating, and it moves faster while little is known
