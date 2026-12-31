@@ -1,0 +1,677 @@
+// Flat Jumpers rules. No page code in here, so the rules can be run and tested on their own.
+//
+// Ratings: a typical horse is worth 80 to 115. Everything that slows a horse is taken off
+// its ability in the same rating points (see trueRating).
+// Players only ever see publicEst, h.or and the condition. h.ability, h.best, h.lo, h.hi and
+// h.going are hidden and must not be shown or used by the computer stables.
+(function (root) {
+    const DIST = ['5f', '1m', '1m2f', '1m4f', '2m', '2m4f', '3m', '4m'],
+        FUR = [5, 8, 10, 12, 16, 20, 24, 32];
+    const GOING = ['Heavy', 'Soft', 'Good-Soft', 'Good', 'Good-Firm'];
+    const LADDER = [
+        [1, 4],
+        [1, 3],
+        [2, 5],
+        [1, 2],
+        [4, 7],
+        [4, 6],
+        [4, 5],
+        [10, 11],
+        [1, 1],
+        [11, 10],
+        [5, 4],
+        [11, 8],
+        [6, 4],
+        [13, 8],
+        [7, 4],
+        [2, 1],
+        [9, 4],
+        [5, 2],
+        [11, 4],
+        [3, 1],
+        [10, 3],
+        [7, 2],
+        [4, 1],
+        [9, 2],
+        [5, 1],
+        [11, 2],
+        [6, 1],
+        [13, 2],
+        [7, 1],
+        [15, 2],
+        [8, 1],
+        [9, 1],
+        [10, 1],
+        [11, 1],
+        [12, 1],
+        [14, 1],
+        [16, 1],
+        [20, 1],
+        [25, 1],
+        [33, 1],
+        [40, 1],
+        [50, 1],
+        [66, 1],
+        [100, 1],
+    ];
+    const SPLIT = [0.5, 0.22, 0.12, 0.08, 0.05, 0.03],
+        FEE = 0.05,
+        CLASS_MAX = { 4: 104, 3: 114, 2: 999, 1: 999 },
+        CLASS_MIN = { 1: 84, 2: 82 },
+        KEEP_RUNS = 14,
+        JUMPS = 4; // races from this distance up (2m) are over fences
+    const STAKE = { 4: 250, 3: 500, 2: 1000, 1: 2500 };
+    function rng(seed) {
+        let s = seed | 0;
+        const u = () => {
+            s = (s + 0x6d2b79f5) | 0;
+            let t = Math.imul(s ^ (s >>> 15), 1 | s);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+        u.n = (m = 0, d = 1) => m + d * Math.sqrt(-2 * Math.log(1 - u())) * Math.cos(2 * Math.PI * u());
+        u.get = () => s;
+        u.i = (n) => Math.floor(u() * n);
+        u.shuffle = (a) => {
+            for (let i = a.length - 1; i > 0; i--) {
+                const j = u.i(i + 1);
+                [a[i], a[j]] = [a[j], a[i]];
+            }
+            return a;
+        };
+        return u;
+    }
+    const AGE = { 3: -11, 4: -7, 5: -3, 6: 0, 7: 0, 8: 0, 9: -4, 10: -9 };
+    function makeHorse(R, name, owner, age, id) {
+        const ability = Math.max(68, Math.min(134, R.n(100, 11)));
+        let n = 1;
+        const x = R();
+        if (ability >= 118) n = x < 0.45 ? 3 : 2;
+        else if (ability >= 108) n = x < 0.45 ? 2 : 1;
+        else n = x < 0.08 ? 2 : 1;
+        const best = R.i(8);
+        let lo = best,
+            hi = best;
+        while (hi - lo + 1 < n) {
+            if ((R() < 0.5 && lo > 0) || hi === 7) lo--;
+            else hi++;
+        }
+        const h = {
+            id,
+            name,
+            owner,
+            age,
+            ability,
+            best,
+            lo,
+            hi,
+            going: [0, 1, 1, 2, 2, 2, 3, 3, 4][R.i(9)],
+            or: 0, // the public rating: nothing is known until a horse has raced
+            rest: 0,
+            fatigue: 0,
+            wear: 0,
+            seasonRuns: 0,
+            runs: 0,
+            wins: 0,
+            seasonWins: 0,
+            money: 0,
+            seasonMoney: 0,
+            big: 0,
+            figs: Array(8).fill(null),
+            hist: [],
+            jump: R.n(), // jumping skill, hidden. 1 is a good jumper, -1 a poor one
+            jumped: 0, // jump races run, the total of the marks earned in them, and falls
+            jmarks: 0,
+            falls: 0,
+        };
+        return h;
+    }
+    const tripPen = (h, d) =>
+        d >= h.lo && d <= h.hi
+            ? d === h.best
+                ? 0
+                : 1.5
+            : [0, 12, 22, 32][Math.min(3, d < h.lo ? h.lo - d : d - h.hi)];
+    const fatigueTotal = (h) => h.fatigue + h.wear;
+    // Fitness is mostly about rest. h.rest counts the meetings since a horse last ran, so 1 means it ran
+    // at the previous meeting. Tiredness from a race fades over about three meetings, when the horse is
+    // at its peak for two meetings. Left longer it goes off its peak and then rusty.
+    // Running again too soon piles tiredness on tiredness, and running often adds wear for the season.
+    const RUSTY = 8.5,
+        IDLE = [0, 0, 0, 0, 0.5, 3.5, 6];
+    const idlePen = (h) => (h.seasonRuns ? (IDLE[h.rest] ?? RUSTY) : RUSTY);
+    const condPen = (h) => idlePen(h) + fatigueTotal(h) * 0.5;
+    function condition(h) {
+        const f = fatigueTotal(h);
+        if (!h.seasonRuns) return 'Rusty'; // no horse is fit until it has run this season
+        if (f >= 32) return 'Overraced';
+        if (f >= 13) return 'Tired';
+        if (f >= 7) return 'Building';
+        return h.rest < 5 ? 'Peak' : h.rest < 7 ? 'Off peak' : 'Rusty';
+    }
+    const conditionPct = (h) => Math.max(4, Math.round(100 - condPen(h) * 5.5));
+    const goingPen = (h, g) => Math.min(9, 3 * Math.abs(h.going - g));
+    const trueRating = (h, d, g) => h.ability + AGE[h.age] - tripPen(h, d) - goingPen(h, g) - condPen(h);
+    /* Jumping. A good jumper gains a few rating points in every jump race. Every horse can make a mistake
+       or fall, but a poor jumper does so more often, and there are more falls over longer distances.
+       Each jump race gives a horse a mark near its real skill, and jumpEst is all that anyone knows. */
+    const FENCES = [5, 6, 7, 9],
+        FALL = [0.02, 0.025, 0.03, 0.04];
+    const jumpEst = (h) => h.jmarks / (h.jumped + 1);
+    const fallRisk = (skill, d) => (d < JUMPS ? 0 : FALL[d - JUMPS] * Math.exp(-0.5 * skill));
+    const jumping = (h) => {
+        const e = jumpEst(h);
+        return !h.jumped ? '' : e > 0.45 ? 'Good jumper' : e < -0.45 ? 'Poor jumper' : 'Fair jumper';
+    };
+    // what anyone can work out from the form book. Never reads ability, trip or going
+    // Tuned by simulation so that no price band makes money for the punter in the long run
+    const PRIOR = 84,
+        DOUBT = [9.5, 6, 2];
+    function formBook(h, d) {
+        // Before any racing a horse is taken to be average for its age. Its rating then takes over.
+        const known = h.or ? h.runs / (h.runs + 2) : 0,
+            start = known * (h.or - 7) + (1 - known) * (PRIOR + AGE[h.age]);
+        let seen = 0,
+            sum = 1.2 * start;
+        for (const r of h.hist.slice(-KEEP_RUNS)) {
+            if (r.fig === null) continue; // it fell, which says nothing about its speed
+            const k = Math.abs(r.d - d);
+            const c = [1, 0.35, 0.1][k] || 0;
+            sum += c * (r.fig - (k ? 5 * k : 0));
+            seen += c;
+        }
+        return { est: sum / (1.2 + seen), seen };
+    }
+    const publicEst = (h, d) => formBook(h, d).est;
+    // The less a horse has shown at a distance, the more it might surprise there
+    const doubt = (h, d) =>
+        DOUBT[0] + DOUBT[1] / (1 + DOUBT[2] * formBook(h, d).seen) + (d >= JUMPS && !h.jumped ? 1 : 0);
+    function racePrep(h) {
+        h.rest++;
+        h.fatigue *= 0.55;
+    }
+    function afterRace(h, d) {
+        h.rest = 0;
+        h.fatigue += 24 + FUR[d] * 0.45;
+        h.seasonRuns++;
+        h.runs++;
+        if (h.seasonRuns > 6) h.wear += 4;
+    }
+    function price(R, ests, spreads, falls) {
+        const N = 600,
+            w = ests.map(() => 0.35);
+        for (let k = 0; k < N; k++) {
+            let b = -1e9,
+                bi = 0;
+            ests.forEach((e, i) => {
+                const v = R.n(e, spreads[i]) - (falls[i] && R() < falls[i] ? 500 : 0);
+                if (v > b) {
+                    b = v;
+                    bi = i;
+                }
+            });
+            w[bi]++;
+        }
+        const t = w.reduce((a, b) => a + b);
+        const over = 1.08 + 0.008 * ests.length;
+        return w.map((x) => {
+            const p = Math.min(0.85, Math.pow(x / t, 0.96) * over);
+            return LADDER.reduce((c, o) =>
+                Math.abs(Math.log(o[1] / (o[0] + o[1]) / p)) < Math.abs(Math.log(c[1] / (c[0] + c[1]) / p))
+                    ? o
+                    : c,
+            );
+        });
+    }
+    const places = (n) => (n >= 12 ? [4, 4] : n >= 8 ? [3, 5] : n >= 5 ? [2, 4] : [1, 1]);
+    function runRace(R, field, race, g) {
+        // field: horses
+        const res = field
+            .map((h) => {
+                let v = trueRating(h, race.d, g) + R.n(0, 8),
+                    note = '';
+                const x = R();
+                if (x < 0.03) {
+                    v -= 8;
+                    note = 'Hampered';
+                } else if (x > 0.985) {
+                    v += 8;
+                    note = 'Flew home';
+                }
+                // `at` is the fence where it fell or made a mistake
+                let at = 0,
+                    fell = false;
+                if (race.d >= JUMPS) {
+                    const risk = fallRisk(h.jump, race.d),
+                        y = R();
+                    v += 3 * h.jump;
+                    if (y < risk * 4) at = 1 + R.i(FENCES[race.d - JUMPS]);
+                    if (y < risk) {
+                        fell = true;
+                        note = 'Fell at fence ' + at;
+                    } else if (at) {
+                        v -= 7;
+                        note = 'Mistake at fence ' + at;
+                    }
+                }
+                return { h, v, note, at, fell };
+            })
+            .sort((a, b) => a.fell - b.fell || b.v - a.v);
+        if (res[0].fell) Object.assign(res[0], { fell: false, at: 0, note: 'Only finisher' });
+        return res;
+    }
+    // a run is saved as a short list in this order, which keeps saved games small
+    const RUN = ['s', 'm', 'd', 'g', 'pos', 'n', 'fig', 'z', 'c'];
+    // Computer stables. `tol` is how much tiredness they accept, `vol` how many extra runners they like, and
+    // `plan` is a place in PLANS: how many meetings before a Class 1 race they stop running horses that
+    // suit it, and how many horses they do that for.
+    const STYLES = [
+        { tol: 5, vol: 1, plan: 1 },
+        { tol: 6, vol: 1.2, plan: 0 },
+        { tol: 6, vol: 1.1, plan: 1 },
+        { tol: 5, vol: 0.9, plan: 2 },
+        { tol: 6, vol: 1.2, plan: 0 },
+        { tol: 5, vol: 1, plan: 2 },
+    ];
+    const PLANS = [
+        [2, 1],
+        [2, 3],
+        [2, 5],
+    ];
+    const PROFILES = [
+        ['Busy', 'Runs its horses often, so they can reach the big races below their peak.'],
+        ['Balanced', 'Rests some of its best horses before each big race.'],
+        ['Patient', 'Rests its best horses so that they reach the big races at their peak.'],
+    ];
+    const styleOf = (p) => STYLES[p.silk % 6];
+    class Game {
+        constructor(seed, data, players) {
+            this.R = rng(seed);
+            this.data = data;
+            this.season = 1;
+            this.m = 0;
+            this.names = this.R.shuffle([...data.names]);
+            this.players = players.map((p, i) => ({
+                name: p.name,
+                human: !!p.human,
+                balance: 50000,
+                silk: i,
+                s: this.blank(),
+                past: [],
+            }));
+            this.fresh = [];
+            this.nextId = 1;
+            this.retired = [];
+            this.winners = []; // every Class 1 and 2 winner: season, meeting, distance, horse id, name, stable
+            this.horses = [];
+            for (const p of this.players)
+                for (let k = 0; k < 24; k++) this.horses.push(this.newHorse(p.name, 3 + (k % 8)));
+            this.newGoing();
+        }
+        toJSON() {
+            return {
+                v: 1,
+                rng: this.R.get(),
+                season: this.season,
+                m: this.m,
+                names: this.names,
+                players: this.players,
+                nextId: this.nextId,
+                horses: this.horses.map((h) => ({ ...h, hist: h.hist.map((r) => RUN.map((k) => r[k])) })),
+                retired: this.retired,
+                winners: this.winners,
+                goings: this.goings,
+            };
+        }
+        static load(j, data) {
+            const g = Object.create(Game.prototype);
+            g.R = rng(j.rng);
+            g.data = data;
+            for (const k of ['season', 'm', 'names', 'players', 'nextId', 'retired', 'goings']) g[k] = j[k];
+            g.horses = j.horses.map((h) => ({
+                ...h,
+                or: h.runs ? h.or : 0, // the first games gave unraced horses a rating
+                // they also kept fitness another way, so the rest is worked out from the last run
+                rest: h.rest ?? (h.seasonRuns && h.hist.length ? j.m - h.hist.at(-1)[1] : 0),
+                // horses from before jumping was added
+                ...(h.jump === undefined && { jump: g.R.n(), jumped: 0, jmarks: 0, falls: 0 }),
+                hist: h.hist.map((a) => Object.fromEntries(RUN.map((k, i) => [k, a[i]]))),
+            }));
+            // older games kept no list, so it starts with the wins still in the horses' own records
+            g.winners =
+                j.winners ||
+                g.horses
+                    .flatMap((h) =>
+                        h.hist
+                            .filter((r) => r.pos === 1 && r.c < 3)
+                            .map((r) => [r.s, r.m, r.d, h.id, h.name, h.owner]),
+                    )
+                    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+            return g;
+        }
+        // Past winners of a race, latest first. A meeting never has two races at one distance.
+        pastWinners(m, r) {
+            return this.winners
+                .filter((w) => w[0] < this.season && w[1] === m && w[2] === r.d)
+                .map(([season, , , id, name, owner]) => ({ season, id, name, owner }))
+                .reverse();
+        }
+        // once every name has been used, a new horse is named after one that has retired
+        newHorse(owner, age) {
+            let name = this.names.pop();
+            if (!name) {
+                const used = new Set([...this.horses, ...this.retired, ...this.fresh].map((h) => h.name)),
+                    root = this.retired[this.R.i(this.retired.length)].name.replace(/ [IVX]+$/, '');
+                for (const n of ['II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'])
+                    if (!used.has((name = root + ' ' + n))) break;
+                if (used.has(name)) name = root + ' ' + this.nextId;
+            }
+            const h = makeHorse(this.R, name, owner, age, this.nextId++);
+            this.fresh.push(h);
+            return h;
+        }
+        blank() {
+            return { wins: 0, prize: 0, fees: 0, staked: 0, back: 0 };
+        }
+        newGoing() {
+            this.goings = Array.from({ length: 16 }, () => [0, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4][this.R.i(11)]);
+        }
+        races(m = this.m) {
+            return [0, 1, 2, 3, 4, 5].map((i) => {
+                const k = m * 6 + i;
+                return {
+                    i,
+                    d: DIST.indexOf(this.data.distances[k]),
+                    // the first race of the season at each distance is for young horses
+                    young: this.data.distances.indexOf(this.data.distances[k]) === k,
+                    cls: +this.data.raceclass[k],
+                    prize: +this.data.prizemoney[k],
+                    name: this.data.racenames[k],
+                };
+            });
+        }
+        eligible(h, r) {
+            return (!r.young || h.age <= 4) && h.or <= CLASS_MAX[r.cls] && h.or >= (CLASS_MIN[r.cls] || 0);
+        }
+        // The horses a stable is keeping fresh, with the prize each is waiting for
+        saving(p, { plan } = styleOf(p)) {
+            const [ahead, count] = PLANS[plan],
+                saved = new Map(),
+                mine = this.horses.filter((h) => h.owner === p.name);
+            for (let k = 1; k <= ahead && this.m + k < 16; k++)
+                for (const r of this.races(this.m + k).filter((r) => r.cls === 1 || (r.cls === 2 && k === 1)))
+                    mine.filter((h) => this.eligible(h, r))
+                        .sort((a, b) => publicEst(b, r.d) - publicEst(a, r.d))
+                        .slice(0, r.cls === 1 ? count : 1)
+                        .forEach((h) => saved.set(h, Math.max(saved.get(h) || 0, r.prize)));
+            return saved;
+        }
+        aiEntries(p, style = styleOf(p)) {
+            const { tol, vol, plan } = style,
+                mine = this.horses.filter((h) => h.owner === p.name),
+                used = new Set(),
+                out = [[], [], [], [], [], []];
+            const rs = this.races().sort((a, b) => b.prize - a.prize);
+            const saved = this.saving(p, style);
+            for (let pass = 0; pass < 3; pass++)
+                for (const r of rs) {
+                    if (pass && this.R() > [1, 0.8, 0.35][pass] * vol) continue;
+                    if (p.balance < r.prize * FEE) continue;
+                    const c = mine
+                        .filter(
+                            (h) =>
+                                !used.has(h) &&
+                                // a careful stable keeps the last runs of a good horse for the big races
+                                !(plan && r.cls > 2 && h.or >= CLASS_MIN[1] && h.seasonRuns >= 7 - plan) &&
+                                (saved.get(h) || 0) <= r.prize * 2 &&
+                                this.eligible(h, r) &&
+                                fatigueTotal(h) * 0.5 < tol * (r.cls > 2 ? 1 : pass && plan ? 0.8 : 1.3),
+                        )
+                        .map((h) => ({
+                            h,
+                            s:
+                                publicEst(h, r.d) -
+                                condPen(h) +
+                                this.R.n(0, 2) +
+                                (h.hist.length < 4 ? 3 : 0) -
+                                (r.cls === 4 && h.or > 98 ? 4 : 0),
+                        }))
+                        .sort((a, b) => b.s - a.s)[0];
+                    if (c && (!pass || c.s > 70)) {
+                        used.add(c.h);
+                        out[r.i].push(c.h);
+                    }
+                }
+            return out;
+        }
+        collect(override) {
+            const e = [[], [], [], [], [], []];
+            for (const p of this.players) {
+                const x = override?.(p, this) || this.aiEntries(p);
+                x.forEach((l, i) => e[i].push(...l));
+            }
+            // short fields are topped up from the computer stables, freshest suitable horses first
+            const inn = new Set(e.flat()),
+                ai = new Set(this.players.filter((p) => !p.human && !override?.(p, this)).map((p) => p.name));
+            const kept = new Map(this.players.flatMap((p) => (ai.has(p.name) ? [...this.saving(p)] : [])));
+            for (const r of this.races().sort((a, b) => b.prize - a.prize))
+                while (e[r.i].length < 7) {
+                    const c = this.horses
+                        .filter(
+                            (h) =>
+                                ai.has(h.owner) &&
+                                !inn.has(h) &&
+                                (kept.get(h) || 0) <= r.prize * 2 &&
+                                this.eligible(h, r) &&
+                                fatigueTotal(h) < (r.cls < 3 ? 26 : 16) &&
+                                e[r.i].filter((x) => x.owner === h.owner).length < 3,
+                        )
+                        .sort((a, b) => publicEst(b, r.d) - condPen(b) - publicEst(a, r.d) + condPen(a))[0];
+                    if (!c) break;
+                    inn.add(c);
+                    e[r.i].push(c);
+                }
+            return e;
+        }
+        prices(field, r) {
+            return price(
+                this.R,
+                field.map((h) => publicEst(h, r.d) - condPen(h)),
+                field.map((h) => doubt(h, r.d)),
+                field.map((h) => fallRisk(jumpEst(h), r.d)),
+            );
+        }
+        settle(r, field, odds, bets = []) {
+            const g = this.goings[this.m],
+                res = runRace(this.R, field, r, g);
+            const by = (n) => this.players.find((p) => p.name === n);
+            for (const h of field) {
+                const p = by(h.owner),
+                    f = Math.round(r.prize * FEE);
+                p.balance -= f;
+                p.s.fees += f;
+            }
+            res.forEach((x, i) => {
+                const h = x.h,
+                    p = by(h.owner),
+                    z = x.fell ? 0 : Math.round(r.prize * (SPLIT[i] || 0));
+                p.balance += z;
+                p.s.prize += z;
+                h.money += z;
+                h.seasonMoney += z;
+                if (!i) {
+                    p.s.wins++;
+                    h.wins++;
+                    h.seasonWins++;
+                    if (r.cls === 1) h.big++;
+                    if (r.cls < 3) this.winners.push([this.season, this.m, r.d, h.id, h.name, h.owner]);
+                }
+                const fig = x.fell ? null : Math.round(x.v + condPen(h) * 0.3);
+                // the first run sets the rating, and it moves faster while little is known
+                if (x.fell) h.falls++;
+                else if (!h.or) h.or = fig;
+                else h.or = Math.round(h.or + (fig > h.or ? (h.runs < 5 ? 0.6 : 0.35) : 0.15) * (fig - h.or));
+                h.hist.push({
+                    s: this.season,
+                    m: this.m,
+                    d: r.d,
+                    g,
+                    pos: i + 1,
+                    n: field.length,
+                    fig,
+                    z,
+                    c: r.cls,
+                });
+                if (!x.fell) h.figs[r.d] = Math.max(h.figs[r.d] ?? 0, fig);
+                if (r.d >= JUMPS) {
+                    h.jumped++;
+                    h.jmarks += h.jump + this.R.n(0, 0.6);
+                }
+                if (h.hist.length > KEEP_RUNS) h.hist.shift();
+                afterRace(h, r.d);
+            });
+            const [pl, fr] = places(field.length);
+            for (const b of bets) {
+                const p = by(b.player),
+                    i = res.findIndex((x) => x.h === b.h),
+                    o = odds[field.indexOf(b.h)],
+                    k = o[0] / o[1];
+                const cost = b.ew ? b.stake * 2 : b.stake;
+                let back = i === 0 ? b.stake * (k + 1) : 0;
+                if (b.ew && i < pl && !res[i].fell) back += b.stake * (k / fr + 1);
+                back = Math.round(back);
+                p.balance += back - cost;
+                p.s.staked += cost;
+                p.s.back += back;
+                b.back = back;
+                b.cost = cost;
+            }
+            return res;
+        }
+        // The form behind a big race, from public results only. Without a field it takes the best six by
+        // form at the distance. `met` is the races where two or more of them ran, closest distance and
+        // latest first. `links` joins two that have never met through a horse that has raced both.
+        preview(r, field) {
+            const runners = (field || this.horses.filter((h) => h.or && this.eligible(h, r) && h.age <= 10))
+                .slice()
+                .sort((a, b) => publicEst(b, r.d) - publicEst(a, r.d))
+                .slice(0, field ? 20 : 6);
+            const key = (x) => x.s + '-' + x.m + '-' + x.d,
+                all = new Map();
+            for (const h of this.horses)
+                for (const x of h.hist) {
+                    if (!all.has(key(x))) all.set(key(x), []);
+                    all.get(key(x)).push({ h, ...x });
+                }
+            const beat = new Map(); // winner id > loser id > the race
+            const met = [];
+            for (const l of all.values()) {
+                l.sort((a, b) => a.pos - b.pos);
+                const ours = l.filter((x) => runners.includes(x.h));
+                if (ours.length > 1) met.push({ s: l[0].s, m: l[0].m, d: l[0].d, c: l[0].c, l: ours });
+                if (Math.abs(l[0].d - r.d) > 1) continue;
+                l.forEach((a, i) => {
+                    if (!beat.has(a.h)) beat.set(a.h, new Map());
+                    for (const b of l.slice(i + 1)) if (b.fig !== null) beat.get(a.h).set(b.h, a);
+                });
+            }
+            const near = (x) => Math.min(2, Math.abs(x.d - r.d));
+            met.sort((a, b) => near(a) - near(b) || b.s - a.s || b.m - a.m);
+            const met2 = (a, b) => met.some((x) => x.l.some((y) => y.h === a) && x.l.some((y) => y.h === b));
+            const links = [];
+            runners.slice(0, 6).forEach((a) =>
+                runners.slice(0, 6).forEach((b) => {
+                    if (a === b || met2(a, b)) return;
+                    for (const [via, won] of beat.get(a) || []) {
+                        const lost = beat.get(via)?.get(b);
+                        if (lost) return links.push({ a, via, b, won, lost });
+                    }
+                }),
+            );
+            // a line that also works the other way round proves nothing
+            const clear = links.filter((x) => !links.some((y) => y.a === x.b && y.b === x.a));
+            return { runners, met, links: clear };
+        }
+        aiBets(r, field, odds) {
+            const out = [];
+            for (const p of this.players) {
+                if (p.human || this.R() < 0.45 || p.balance < 1000) continue;
+                const order = field
+                    .map((h, i) => ({ h, o: odds[i][0] / odds[i][1] }))
+                    .sort((a, b) => a.o - b.o);
+                const pick = order[Math.min(order.length - 1, Math.floor(this.R() * this.R() * 8))];
+                const stake = Math.max(10, Math.round(Math.min(STAKE[r.cls], p.balance * 0.01) / 10) * 10);
+                out.push({ player: p.name, h: pick.h, stake, ew: pick.o >= 5 && field.length >= 5 });
+            }
+            return out;
+        }
+        endMeeting() {
+            this.horses.forEach(racePrep);
+            this.m++;
+            return this.m === 16;
+        }
+        endSeason() {
+            for (const p of this.players) {
+                p.past.push({ season: this.season, ...p.s, balance: p.balance });
+                p.s = this.blank();
+            }
+            const out = [];
+            this.fresh = [];
+            // Horses retire after their season at 10. Every stable gets at least three new ones, so if
+            // fewer than that are due, its oldest and lowest rated go too.
+            const leaving = new Set(
+                this.players.flatMap((p) => {
+                    const own = this.horses.filter((h) => h.owner === p.name),
+                        due = own.filter((h) => h.age >= 10).length;
+                    return own.sort((a, b) => b.age - a.age || a.or - b.or).slice(0, Math.max(3, due));
+                }),
+            );
+            this.horses = this.horses.map((h) => {
+                h.age++;
+                if (leaving.has(h)) {
+                    out.push(h);
+                    h.retired = this.season;
+                    h.hist = [];
+                    return this.newHorse(h.owner, 3);
+                }
+                h.rest = 0;
+                h.fatigue = 0;
+                h.wear = 0;
+                h.seasonRuns = h.seasonWins = h.seasonMoney = 0;
+                return h;
+            });
+            this.retired.push(...out);
+            this.season++;
+            this.m = 0;
+            this.newGoing();
+            return out;
+        }
+    }
+    root.HR = {
+        KEEP_RUNS,
+        JUMPS,
+        FENCES,
+        jumping,
+        profile: (p) => PROFILES[styleOf(p).plan],
+        DIST,
+        FUR,
+        GOING,
+        SPLIT,
+        FEE,
+        STAKE,
+        CLASS_MAX,
+        CLASS_MIN,
+        Game,
+        rng,
+        condition,
+        conditionPct,
+        condPen,
+        fatigueTotal,
+        trueRating,
+        publicEst,
+        places,
+        tripPen,
+        racePrep,
+        afterRace,
+    };
+})(typeof window !== 'undefined' ? window : globalThis);

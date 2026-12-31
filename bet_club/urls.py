@@ -17,7 +17,6 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path, include
 from django.views.generic import TemplateView
-from game_horse import views as horse_views
 from .views import horse_view, home_view  # Import the view
 from bank.views import money_list
 
@@ -25,12 +24,13 @@ urlpatterns = [
     path("", money_list, name="index"),   # homepage → money_list,
     path("home/", money_list, name="home"),
     path("horse.html", horse_view, name="horse"),
-    path("horse_hof/", TemplateView.as_view(template_name="hall_of_fame.html"), name="horse_hof"),
+    path("horse_hof/", TemplateView.as_view(template_name="horse/hall_of_fame.html"), name="horse_hof"),
     path("admin/", admin.site.urls),
     path("accounts/", include("allauth.urls")),
     path("bank/", include("bank.urls")),
     path("golf/", include("golf.urls")),
     path('groups/', include('groups.urls')),
+    path("horses/", include("game_horse.urls")),
     path("lms/", include("lms.urls")),
     path("scores/", include("score_predict.urls")),
     path("season/", include("season.urls")),
