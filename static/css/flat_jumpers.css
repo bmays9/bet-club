@@ -675,42 +675,8 @@
     }
 }
 
-#fj .ahead {
-    border: 1.5px solid var(--turf);
-    border-radius: 4px;
-    padding: 12px 14px;
-    margin: 0 0 18px;
-}
-#fj .next {
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 6px;
-    margin-top: 8px;
-}
-#fj .next span {
-    padding: 6px 8px;
-    background: var(--soft);
-    border-radius: 4px;
-    font-size: 14px;
-    line-height: 1.25;
-}
-#fj .next b {
-    display: block;
-    font:
-        700 19px 'Barlow Condensed',
-        sans-serif;
-}
-#fj .next .big {
-    background: #ffd23f;
-    color: #13231a;
-    font-weight: 600;
-}
-#fj .ahead p {
-    margin-top: 8px;
-    font-size: 15px;
-}
 #fj .trip .soon {
-    box-shadow: inset 0 -5px 0 #f0b400;
+    box-shadow: inset 0 -3px 0 var(--mute);
 }
 #fj .colours {
     display: flex;
@@ -742,9 +708,6 @@
     padding: 0 8px;
 }
 @media (max-width: 600px) {
-    #fj .next {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
 }
 /* The race buttons stay in view, so you can see which race the next click enters */
 @media (min-width: 861px) {
@@ -774,4 +737,57 @@
 }
 #fj .road .gone {
     opacity: 0.45;
+}
+
+/* today's Class 1 and 2 races stand out, and later meetings stay quiet */
+#fj .g2 {
+    background: var(--ink);
+    color: #ffd23f;
+    border-radius: 3px;
+    padding: 0 6px;
+    font-weight: 700;
+    font-size: 14px;
+    display: inline-block;
+}
+#fj .tabs .bigrace {
+    background: #ffd23f;
+    border-color: #ffd23f;
+}
+#fj .tabs .bigrace[aria-pressed='true'] {
+    background: var(--turf);
+}
+#fj .tabs .bigrace .g1,
+#fj .tabs .bigrace .g2 {
+    margin-right: 5px;
+}
+#fj .race.bigrace {
+    background: #fff4c9;
+    box-shadow:
+        -10px 0 0 #fff4c9,
+        10px 0 0 #fff4c9;
+}
+#fj .bighead {
+    border-left: 6px solid #ffd23f;
+    padding-left: 12px;
+}
+#fj .ahead {
+    color: var(--mute);
+    font-size: 14px;
+    margin: -4px 0 18px;
+}
+#fj .pre.beside {
+    margin-top: 24px;
+}
+#fj details summary {
+    cursor: pointer;
+    padding: 10px 0;
+    font-weight: 600;
+}
+#fj .jump {
+    display: none;
+}
+@media (max-width: 860px) {
+    #fj .jump {
+        display: block;
+    }
 }
