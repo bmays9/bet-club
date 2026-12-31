@@ -16,11 +16,13 @@ from django.db.models import Q
 from django.utils import timezone
 
 from score_predict.models import Fixture
-from season.models import Game, PickType
+from season.models import Game, PickType, StandingsBatch, StandingsRow
 from season.services.monthly import FINISHED, current_month_picks
 from season.services.scoring import PENNY, _load, _pick_score, get_pick_scores
 
 LAST_GAMES = 5
+# Longest season the points chart covers
+HISTORY_WEEKS = 46
 WEEK = timedelta(days=7)
 # No team goes this long without playing five games during a season
 LOOK_BACK = timedelta(days=120)
@@ -145,6 +147,97 @@ def form_table(player_games, pick_scores):
         rows.values(),
         key=lambda r: (-r["total"], r["player_game"].user.username.lower()),
     )
+
+
+def ranking_points(score):
+    """
+    What a team's recent games are worth when ranking teams against each other.
+    A team to lose counts the points it dropped, so losing all five ranks level
+    with a team to win winning all five.
+    """
+    if score["pick"].pick_type == PickType.LOSE:
+        return 3 * abs(score["played"]) + score["points"]  # points is negative
+    return score["points"]
+
+
+def places_gained(season, week):
+    """
+    Places each player has gained (or lost, if negative) in the last 7 days:
+    {player game id: places}. season and week are form tables. Empty if nobody
+    had played before then.
+    """
+    recent = {r["player_game"].id: r for r in week}
+    before = {}
+    any_played = False
+    for row in season:
+        last = recent[row["player_game"].id]
+        before[row["player_game"].id] = row["total"] - last["total"]
+        any_played |= row["won_played"] > last["won_played"]
+    if not any_played:
+        return {}
+
+    def place(points, everyone):
+        return 1 + sum(p > points for p in everyone)
+
+    now = {r["player_game"].id: r["total"] for r in season}
+    return {
+        pg_id: place(before[pg_id], before.values()) - place(now[pg_id], now.values())
+        for pg_id in now
+    }
+
+
+def points_history(game, batches):
+    """
+    Every player's points week by week, oldest first, from the saved tables:
+    (dates, {player game id: [points, ...]}). Weeks count back from the latest
+    table. Empty until there are two weeks to compare.
+    """
+    picks, handicaps, rows = _load(game, batches)
+    leagues = {p.game_league.league_id for p in picks} & set(batches)
+    if not leagues:
+        return [], {}
+    latest = max(batches[i].taken_at for i in leagues)
+    dates = [latest - WEEK * k for k in range(HISTORY_WEEKS)]
+
+    tables = defaultdict(list)  # league id -> [(taken_at, batch id)], newest first
+    for league_id, taken_at, batch_id in StandingsBatch.objects.filter(
+        league_id__in=leagues, taken_at__lte=latest,
+    ).order_by("-taken_at").values_list("league_id", "taken_at", "id"):
+        tables[league_id].append((taken_at, batch_id))
+    chosen = {
+        (league_id, k): next((b for taken, b in found if taken <= day), None)
+        for league_id, found in tables.items() for k, day in enumerate(dates)
+    }
+    saved = {
+        (batch_id, team_id): SimpleNamespace(pure_points=3 * wins + draws, played=played)
+        for batch_id, team_id, wins, draws, played in StandingsRow.objects.filter(
+            batch_id__in={b for b in chosen.values() if b},
+            team_id__in={p.team_id for p in picks},
+        ).values_list("batch_id", "team_id", "wins", "draws", "played")
+    }
+
+    history = defaultdict(lambda: [Decimal("0.00")] * len(dates))
+    played_by = [0] * len(dates)
+    for pick in picks:
+        league_id = pick.game_league.league_id
+        after = None
+        for k in range(len(dates)):
+            row = saved.get((chosen.get((league_id, k)), pick.team_id))
+            # More games than a week later means it's last season's table
+            if not row or (after is not None and row.played > after):
+                break
+            after = row.played
+            played_by[k] += row.played
+            points, _ = _pick_score(pick, row, handicaps)
+            history[pick.player_game_id][k] += points.quantize(PENNY)
+
+    weeks = sum(1 for played in played_by if played)
+    if weeks < 2:
+        return [], {}
+    weeks = min(weeks + 1, len(dates))  # start from nil
+    return dates[:weeks][::-1], {
+        pg_id: points[:weeks][::-1] for pg_id, points in history.items()
+    }
 
 
 def form_tables(game, player_games, batches):

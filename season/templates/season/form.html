@@ -30,14 +30,14 @@
                     <td class="text-start">{% include "season/_player.html" with pg=team.player_game %}</td>
                     <td>{{ team.league }}</td>
                     <td>{{ team.pick_type }}</td>
-                    <td class="text-nowrap">{% for m in team.matches %}<span class="result result-{{ m.result }}" title="{{ m.date|date:"j M" }}: {{ m.scored }}-{{ m.conceded }} {% if m.at_home %}v{% else %}at{% endif %} {{ m.opponent }}">{{ m.result }}</span>{% empty %}&ndash;{% endfor %}</td>
+                    <td class="text-nowrap">{% include "season/_results.html" with matches=team.matches %}</td>
                     <td><strong>{{ team.points|floatformat:2 }}</strong></td>
                 </tr>
                 {% endfor %}
             </tbody>
         </table>
         </div>
-        <p class="season-note">Points are what the team added to its player's total. Teams to lose take points away, so 0 is the best they can do.</p>
+        <p class="season-note">Points are what the team added to its player's total. Teams to lose are ranked by the points they dropped, so losing every game ranks level with a team to win winning every game.</p>
     </section>
     <div>
         <section>

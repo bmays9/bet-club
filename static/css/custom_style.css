@@ -1520,13 +1520,6 @@ tbody .dist-col-highlight {
     background-color: #f8f9fa;
 }
 
-/* Green and red can't be read on the blue row that marks your own entry */
-.season-money .table-info .text-success,
-.season-money .table-info .text-danger {
-    color: inherit !important;
-    font-weight: bold;
-}
-
 
 /* ============================================================
    SEASON GAME
@@ -1598,17 +1591,18 @@ tbody .dist-col-highlight {
     border-bottom-color: #1b5e8c;
 }
 
-/* Players: the same colour on every page */
-.player-1 { --player: #cfe8c6; }
-.player-2 { --player: #fdeab5; }
-.player-3 { --player: #cbe3f5; }
-.player-4 { --player: #ecd2f5; }
-.player-5 { --player: #fbd9c5; }
-.player-6 { --player: #d3d3d3; }
-.player-7 { --player: #bfeae6; }
-.player-8 { --player: #f7cbd8; }
-.player-9 { --player: #dfe3a8; }
-.player-10 { --player: #d2d1f7; }
+/* Players: the same colour on every page. The line colours are
+   for the chart, in an order that colour-blind people can tell apart */
+.player-1 { --player: #cfe3f9; --player-line: #257de0; }
+.player-2 { --player: #fddcc9; --player-line: #f47230; }
+.player-3 { --player: #bdeee2; --player-line: #00b894; }
+.player-4 { --player: #fbe5ad; --player-line: #f2a600; }
+.player-5 { --player: #fbdbe7; --player-line: #ee7fac; }
+.player-6 { --player: #c3e6c8; --player-line: #008a17; }
+.player-7 { --player: #dad3f9; --player-line: #6a4ce2; }
+.player-8 { --player: #fad0d0; --player-line: #ec4647; }
+.player-9 { --player: #dfd8cf; --player-line: #7a6a58; }
+.player-10 { --player: #c5d8e0; --player-line: #0b4f6c; }
 
 .season-player {
     display: inline-flex;
@@ -1618,13 +1612,39 @@ tbody .dist-col-highlight {
     max-width: 100%;
 }
 
+a.season-player,
+a.ladder-chip,
+.season-squads h4 a {
+    color: inherit;
+    text-decoration: none;
+}
+
+a.season-player .season-name,
+.season-squads h4 a {
+    text-decoration: underline dotted #8fa3ad;
+    text-underline-offset: 3px;
+}
+
+a.season-player:hover .season-name,
+a.ladder-chip:hover .season-name,
+.season-squads h4 a:hover {
+    text-decoration: underline;
+}
+
+/* The whole leaderboard row opens the player */
+.ladder-row a.season-player::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+}
+
 .season-swatch {
     flex: none;
     width: 0.7rem;
     height: 0.7rem;
     border-radius: 2px;
     background-color: var(--player);
-    border: 1px solid rgba(0, 0, 0, 0.25);
+    border: 1px solid var(--player-line);
 }
 
 .season-name {
@@ -1689,7 +1709,7 @@ tbody .dist-col-highlight {
 .ladder-row {
     display: grid;
     grid-template-columns:
-        1.7rem minmax(3.5rem, 1fr) 2.7rem 3.5rem 4.4rem
+        1.7rem 1.7rem minmax(3.5rem, 1fr) 2.7rem 3.5rem 4.4rem
         repeat(var(--leagues), minmax(1.5rem, 1.9rem));
     align-items: center;
     text-align: center;
@@ -1787,8 +1807,7 @@ tbody .dist-col-highlight {
     font-weight: 700;
 }
 
-.season-page tr.season-me > *,
-.season-page .table-striped > tbody > tr.season-me > * {
+.season-page tr.season-me > * {
     --bs-table-bg: #d9ecf9;
     --bs-table-bg-type: #d9ecf9;
 }
@@ -1828,8 +1847,11 @@ tbody .dist-col-highlight {
 
 .season-squads .season-code {
     width: 3.2rem;
-    white-space: nowrap;
     background-color: #eef3f5;
+}
+
+.season-code {
+    white-space: nowrap;
 }
 
 .season-league-start > * {
@@ -1858,18 +1880,108 @@ tbody .dist-col-highlight {
     gap: 0.35rem;
 }
 
-.season-filter button {
+.season-filter button,
+.season-filter a {
     padding: 0.3rem 0.7rem;
     font-size: 0.82rem;
     background-color: #fff;
     border: 1px solid #8fa3ad;
     border-radius: 1rem;
+    color: #212529;
+    text-decoration: none;
 }
 
-.season-filter button.active {
+.season-filter .active {
     background-color: #1b5e8c;
     border-color: #1b5e8c;
     color: #fff;
+}
+
+.season-moved {
+    font-size: 0.72rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.season-owner {
+    background-color: var(--player);
+}
+
+/* Points chart */
+.season-key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem 1rem;
+    font-size: 0.8rem;
+}
+
+.season-key i {
+    display: inline-block;
+    width: 1rem;
+    height: 3px;
+    margin-right: 0.35rem;
+    vertical-align: middle;
+    background-color: var(--player-line);
+}
+
+.season-chart {
+    position: relative;
+    height: 300px;
+    touch-action: pan-y;
+}
+
+.season-chart svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.season-chart text {
+    font-size: 12px;
+    fill: #44545e;
+}
+
+.season-chart .grid {
+    stroke: #e3e9ec;
+}
+
+.season-chart .cursor {
+    stroke: #8fa3ad;
+}
+
+.season-chart path {
+    fill: none;
+    stroke: var(--player-line);
+    stroke-width: 2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
+/* Only eight line colours can be told apart, so the 9th and 10th are dashed */
+.season-chart path.player-9,
+.season-chart path.player-10 {
+    stroke-dasharray: 6 5;
+}
+
+.season-chart path.me {
+    stroke-width: 3.5;
+}
+
+.season-tip {
+    position: absolute;
+    top: 0;
+    padding: 0.4rem 0.6rem;
+    font-size: 0.78rem;
+    background-color: #fff;
+    border: 1px solid #8fa3ad;
+    border-radius: 6px;
+    pointer-events: none;
+    white-space: nowrap;
+}
+
+.season-tip strong {
+    display: inline-block;
+    min-width: 3.4rem;
 }
 
 .season-months {
@@ -1927,7 +2039,7 @@ tbody .dist-col-highlight {
     }
 
     .season-page .season-table > :not(caption) > * > * {
-        padding-inline: 0.2rem;
+        padding-inline: 0.15rem;
     }
 
     .season-summary {
@@ -1950,7 +2062,7 @@ tbody .dist-col-highlight {
 
     .ladder-row {
         grid-template-columns:
-            1.4rem minmax(3rem, 1fr) 2.6rem 3rem 3.7rem
+            1.3rem 1.6rem minmax(3rem, 1fr) 2.5rem 3rem 3.7rem
             repeat(var(--leagues), 1.35rem);
     }
 

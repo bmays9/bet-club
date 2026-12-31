@@ -51,7 +51,7 @@
     {% for squad in squads %}
     <section>
         <h4 class="player-{% load dict_extras %}{{ colours|get_item:squad.player_game.id }}">
-            <span class="season-name">{{ squad.player_game.user.username }}</span>
+            <a class="season-name" href="{% url 'season_player' squad.player_game.id %}?group={{ selected_group.id }}&amp;game={{ selected_game.id }}">{{ squad.player_game.user.username }}</a>
             {% if squad.points is not None %}<span>{{ squad.points|floatformat:2 }}</span>{% endif %}
         </h4>
         <table class="season-table table table-sm table-bordered">

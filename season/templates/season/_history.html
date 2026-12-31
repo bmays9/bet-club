@@ -1,0 +1,23 @@
+{% load static %}
+<section class="mb-3">
+    <h3>Points over the season</h3>
+    <div class="season-filter mb-2" role="group" aria-label="What the chart shows">
+        <button type="button" class="active" data-view="points" aria-pressed="true">Points</button>
+        <button type="button" data-view="gap" aria-pressed="false">Gap to the leader</button>
+    </div>
+    <div class="season-key">
+        {% for p in history.players %}<span class="player-{{ p.colour }}"><i></i>{{ p.name }}</span>{% endfor %}
+    </div>
+    <div id="points-chart" class="season-chart"></div>
+    <details class="season-note">
+        <summary>Show as a table</summary>
+        <div class="table-responsive">
+        <table class="season-table table table-sm table-bordered">
+            <thead><tr><th class="text-start">Up to</th>{% for p in history.players %}<th>{{ p.name }}</th>{% endfor %}</tr></thead>
+            <tbody id="points-table"></tbody>
+        </table>
+        </div>
+    </details>
+    {{ history|json_script:"points-data" }}
+    <script src="{% static 'js/season/chart.js' %}" defer></script>
+</section>

@@ -1,0 +1,1 @@
+{% for m in matches %}<span class="result result-{{ m.result }}" title="{{ m.date|date:"j M" }}: {{ m.scored }}-{{ m.conceded }} {% if m.at_home %}v{% else %}at{% endif %} {{ m.opponent }}">{{ m.result }}</span>{% empty %}&ndash;{% endfor %}

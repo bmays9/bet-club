@@ -531,6 +531,61 @@ class SeasonPrizeTests(TestCase):
         team = next(t for t in form["teams"] if t["team"].name == "EPL5")
         self.assertEqual("".join(m["result"] for m in team["matches"]), "WWWWD")
 
+    def test_teams_to_lose_rank_by_points_dropped(self):
+        epl = self.leagues[0]
+        for day in (1, 4, 7, 10, 13):
+            self.result(epl, at(11, day, 15), "EPL1", "X", 1, 0)   # to win: 15
+            self.result(epl, at(11, day, 15), "EPL7", "Y", 0, 1)   # to lose: lost all
+        for day in (4, 7, 10, 13):
+            self.result(epl, at(11, day, 15), "EPL2", "Z", 1, 0)   # to win: 12
+        self.result(epl, at(11, 13, 15), "EPL8", "Q", 0, 1)        # one game, lost
+        self.table(epl, at(11, 13, 18), 5, [5, 4, 0, 0, 0, 0, 0, 0, 0])
+        self.client.force_login(self.users[0])
+        teams = self.client.get(reverse("season_form")).context["teams"]
+        found = [t["team"].name for t in teams if t["played"]]
+        self.assertEqual(found, ["EPL1", "EPL7", "EPL2", "EPL8"])
+        self.assertEqual(teams[1]["points"], 0)  # still shows its own points
+
+    def test_places_gained_in_the_last_week(self):
+        epl = self.leagues[0]
+        # Bob passes ann with this week's win
+        self.table(epl, at(11, 1), 4, [2, 1, 0, 0, 0, 0, 0, 0, 0])
+        self.result(epl, at(11, 14, 15), "EPL2", "X", 1, 0)
+        self.result(epl, at(11, 15, 15), "EPL2", "X", 1, 0)
+        self.table(epl, at(11, 15, 18), 6, [2, 3, 0, 0, 0, 0, 0, 0, 0])
+        self.client.force_login(self.users[0])
+        with mock.patch("django.utils.timezone.now", return_value=at(11, 16)):
+            overall = self.client.get(reverse("season_overall")).context["overall"]
+        self.assertEqual([(p["username"], p["moved"]) for p in overall],
+                         [("bob", 1), ("ann", -1), ("cat", 0)])
+
+    def test_points_history_leaves_out_last_season(self):
+        for league in self.leagues:
+            self.table(league, at(5, 3), 38, [20] * 9)
+            self.table(league, at(8, 15), 1, [1, 0, 0, 0, 0, 0, 0, 0, 0])
+            self.table(league, at(8, 22), 2, [2, 0, 0, 0, 0, 0, 1, 0, 0])
+        self.client.force_login(self.users[0])
+        history = self.client.get(reverse("season_overall")).context["history"]
+        self.assertEqual(history["dates"], ["8 Aug", "15 Aug", "22 Aug"])
+        ann = next(p for p in history["players"] if p["name"] == "ann")
+        # Two leagues, each with 10 handicap points over 38 or 46 games
+        self.assertEqual(ann["points"], [0, 6.48, 6.96])
+        self.assertTrue(ann["me"])
+
+    def test_player_page_adds_up_and_is_private_to_the_group(self):
+        self.play_october_and_november()
+        self.client.force_login(self.users[0])
+        nets = {t["player_game"].id: t["net"] for t in player_totals(self.game)}
+        for player in self.players:
+            page = self.client.get(reverse("season_player", args=[player.id])).context
+            self.assertEqual(page["net"], nets[player.id])
+            self.assertEqual(sum(m["amount"] for m in page["money"]), page["net"])
+            self.assertEqual(sum(t["our_points"] for t in page["squad"]["teams"]),
+                             page["squad"]["points"])
+        self.client.force_login(User.objects.create_user("stranger"))
+        url = reverse("season_player", args=[self.players[0].id])
+        self.assertEqual(self.client.get(url).status_code, 404)
+
     def test_summary_shows_the_gap(self):
         for league in self.leagues:
             self.table(league, at(10, 31), 12, [10, 2, 1, 5, 5, 5, 4, 4, 4])
