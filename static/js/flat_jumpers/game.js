@@ -173,7 +173,7 @@
                 )
                 .join(
                     '',
-                )}</div></section><section><h2>Standings</h2><div style="margin-top:8px">${standings()}</div><h2 style="margin-top:28px">${people().length > 1 ? esc(me().name) : 'Your horses'}</h2><div class="stat"><span><b class="Peak">${c(['Peak'])}</b>at their peak</span><span><b class="Building">${c(['Building', 'Rusty'])}</b>need a run</span><span><b class="Tired">${c(['Tired', 'Overraced'])}</b>need a rest</span></div></section></div>`;
+                )}</div></section><section><h2>Standings</h2><div style="margin-top:8px">${standings()}</div><h2 style="margin-top:28px">${people().length > 1 ? esc(me().name) : 'Your horses'}</h2><div class="stat"><span><b class="Peak">${c(['Peak'])}</b>at their peak</span><span><b class="Building">${c(['Building', 'Rusty'])}</b>building fitness</span><span><b class="Tired">${c(['Tired', 'Overraced'])}</b>need a rest</span></div></section></div>`;
         },
         entries() {
             const ahead = [1, 2, 3].map((k) => g.m + k).filter((m) => m < 16),
@@ -219,7 +219,7 @@
      .map((h) => {
          const at = inR(h.id),
              ok = g.eligible(h, r);
-         return `<div class="h ${at === ui.sel ? 'in' : ''} ${ok ? '' : 'no'}">${silk(h.owner, 34)}<div><button class="nm" data-h="${h.id}">${esc(h.name)}</button><div class="mute">Age ${h.age}, form <span class="form">${form(h)}</span></div></div>${cond(h)}${trip(h, r.d, soon)}<div class="or r"><b>${h.or}</b><div class="mute">rating</div></div><div class="act">${ok || at >= 0 ? `<button class="${at === ui.sel ? 'go' : 'alt'}" style="width:100%;padding:8px" data-e="${h.id}">${at < 0 ? 'Enter' : at === ui.sel ? 'Entered' : 'In ' + TIME[at]}</button>` : `<span class="mute">Rated too ${h.or > 100 ? 'high' : 'low'}</span>`}</div></div>`;
+         return `<div class="h ${at === ui.sel ? 'in' : ''} ${ok ? '' : 'no'}">${silk(h.owner, 34)}<div><button class="nm" data-h="${h.id}">${esc(h.name)}</button><div class="mute">Age ${h.age}, form <span class="form">${form(h)}</span></div></div>${cond(h)}${trip(h, r.d, soon)}<div class="or r"><b>${h.or}</b><div class="mute">rating</div></div><div class="act">${ok || at >= 0 ? `<button class="${at === ui.sel ? 'go' : 'alt'}" style="width:100%;padding:8px" data-e="${h.id}">${at < 0 ? 'Enter' : at === ui.sel ? 'Entered' : 'In ' + TIME[at]}</button>` : `<span class="mute">${h.runs ? `Rated too ${h.or > 100 ? 'high' : 'low'}` : 'Must race first'}</span>`}</div></div>`;
      })
      .join('')}</div></div>`;
         },
@@ -237,7 +237,7 @@
  <div class="two" style="margin-top:14px"><div class="list">${i
      .map((k) => {
          const h = f[k];
-         return `<div class="runner"><span class="cloth">${k + 1}</span>${silk(h.owner, 36)}<div><button class="nm" data-h="${h.id}">${esc(h.name)}</button><div class="mute">${human(h.owner) ? '<b>' + esc(h.owner) + '</b>' : esc(h.owner)}, age ${h.age}, rated ${h.or}, form <span class="form">${form(h)}</span></div></div>${cond(h)}<button class="odds" data-pick="${k}" aria-pressed="${s === k}">${price(ui.odds[k])}</button></div>`;
+         return `<div class="runner"><span class="cloth">${k + 1}</span>${silk(h.owner, 36)}<div><button class="nm" data-h="${h.id}">${esc(h.name)}</button><div class="mute">${human(h.owner) ? '<b>' + esc(h.owner) + '</b>' : esc(h.owner)}, age ${h.age}, ${h.runs ? 'rated ' + h.or : 'not rated yet'}, form <span class="form">${form(h)}</span></div></div>${cond(h)}<button class="odds" data-pick="${k}" aria-pressed="${s === k}">${price(ui.odds[k])}</button></div>`;
      })
      .join('')}</div>
  <aside class="slip"><h2>Bet slip</h2>${who('data-better', ui.better)}${b ? `<p style="margin-top:10px"><b>${gbp(b.stake)} ${b.ew ? 'each way' : 'to win'}</b> on ${esc(hs(b.id).name)} at ${price(ui.odds[b.k])}.</p><button class="alt" id="unbet" style="margin-top:12px">Remove bet</button>` : s == null ? `<p class="mute" style="margin-top:8px">Pick a horse's odds to bet. One bet a race, up to ${gbp(max)}.</p>` : `<p style="margin-top:8px"><b>${esc(f[s].name)}</b> at ${price(ui.odds[s])}</p><div class="seg"><button data-ew="0" aria-pressed="${!ui.ew}">Win</button><button data-ew="1" aria-pressed="${!!ui.ew}" ${pl < 2 ? 'disabled' : ''}>Each way</button></div><label for="stake">Stake</label><input id="stake" type="number" inputmode="numeric" min="10" step="10" max="${max}" value="${ui.stake || 100}"><p id="ret" style="margin:10px 0"></p><button class="go" id="bet" style="width:100%">Place bet</button><p class="msg" id="msg" role="status"></p>`}<p class="mute" style="margin-top:12px">${pl < 2 ? 'Win only with this few runners.' : `Each way pays ${pl} places at 1/${fr} of the odds.`}</p></aside></div></div>`;
@@ -472,7 +472,7 @@
         if (!h) return;
         const l = h.hist.slice(-12).reverse();
         $('dlgb').innerHTML =
-            `<div class="line sp" style="flex-wrap:nowrap"><div class="line" style="flex-wrap:nowrap">${silk(h.owner, 56)}<div><h2>${esc(h.name)}</h2><p class="mute">${esc(h.owner)}, age ${h.age}, rated ${h.or}</p></div></div><button class="alt" id="x">Close</button></div><div class="stat"><span><b>${h.runs}</b>runs</span><span><b>${h.wins}</b>wins</span><span><b>${h.big}</b>Class 1 wins</span><span><b>${gbp(h.money)}</b>prize money</span></div>${h.retired ? '' : cond(h)}<h3 style="margin:18px 0 8px">Best rating at each distance</h3>${trip(h)}<h3 style="margin:20px 0 4px">Recent races</h3>${l.length ? `<div class="scroll"><table><thead><tr><th>Season</th><th>Course</th><th>Distance</th><th>Going</th><th class="r">Finish</th><th class="r">Rating</th></tr></thead><tbody>${l.map((r) => `<tr><td>${r.s}</td><td>${esc(D.meetings[r.m])}</td><td>${DIST[r.d]}</td><td>${GOING[r.g]}</td><td class="r"><b>${r.pos}</b> of ${r.n}</td><td class="r">${r.fig}</td></tr>`).join('')}</tbody></table></div>` : `<p>${h.retired ? `Retired after season ${h.retired}.` : 'Has not raced yet.'}</p>`}`;
+            `<div class="line sp" style="flex-wrap:nowrap"><div class="line" style="flex-wrap:nowrap">${silk(h.owner, 56)}<div><h2>${esc(h.name)}</h2><p class="mute">${esc(h.owner)}, age ${h.age}, ${h.runs ? 'rated ' + h.or : 'not rated yet'}</p></div></div><button class="alt" id="x">Close</button></div><div class="stat"><span><b>${h.runs}</b>runs</span><span><b>${h.wins}</b>wins</span><span><b>${h.big}</b>Class 1 wins</span><span><b>${gbp(h.money)}</b>prize money</span></div>${h.retired ? '' : cond(h)}<h3 style="margin:18px 0 8px">Best rating at each distance</h3>${trip(h)}<h3 style="margin:20px 0 4px">Recent races</h3>${l.length ? `<div class="scroll"><table><thead><tr><th>Season</th><th>Course</th><th>Distance</th><th>Going</th><th class="r">Finish</th><th class="r">Rating</th></tr></thead><tbody>${l.map((r) => `<tr><td>${r.s}</td><td>${esc(D.meetings[r.m])}</td><td>${DIST[r.d]}</td><td>${GOING[r.g]}</td><td class="r"><b>${r.pos}</b> of ${r.n}</td><td class="r">${r.fig}</td></tr>`).join('')}</tbody></table></div>` : `<p>${h.retired ? `Retired after season ${h.retired}.` : 'Has not raced yet.'}</p>`}`;
         $('dlg').showModal();
     }
     function ret() {
@@ -503,6 +503,7 @@
         const next = E.map((l, i) => (i === ui.sel ? [...l, id] : l.filter((x) => x !== id)));
         if (feeOf(next) > me().balance) return 'Not enough in the bank for this entry fee.';
         ui.ent[me().name] = next;
+        ui.sel = (ui.sel + 1) % 6; // on to the next race, so entering takes one click a race
     };
     const placeBet = () => {
         const s = Math.floor(+$('stake').value),

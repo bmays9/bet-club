@@ -57,7 +57,7 @@
     const SPLIT = [0.5, 0.22, 0.12, 0.08, 0.05, 0.03],
         FEE = 0.05,
         CLASS_MAX = { 4: 104, 3: 114, 2: 999, 1: 999 },
-        CLASS_MIN = { 1: 88, 2: 86 },
+        CLASS_MIN = { 1: 84, 2: 82 },
         KEEP_RUNS = 14;
     const STAKE = { 4: 250, 3: 500, 2: 1000, 1: 2500 };
     function rng(seed) {
@@ -105,7 +105,8 @@
             lo,
             hi,
             going: [0, 1, 1, 2, 2, 2, 3, 3, 4][R.i(9)],
-            fit: 38 + R.i(20),
+            or: 0, // the public rating: nothing is known until a horse has raced
+            fit: 38 + R.i(13),
             fatigue: 0,
             wear: 0,
             seasonRuns: 0,
@@ -118,7 +119,6 @@
             figs: Array(8).fill(null),
             hist: [],
         };
-        h.or = Math.round(ability + AGE[age] + R.n(0, 7));
         return h;
     }
     const tripPen = (h, d) =>
@@ -131,6 +131,7 @@
     const condPen = (h) => (100 - h.fit) * 0.16 + fatigueTotal(h) * 0.5;
     function condition(h) {
         const f = fatigueTotal(h);
+        if (!h.seasonRuns) return 'Rusty'; // no horse is fit until it has run this season
         if (f >= 32) return 'Overraced';
         if (condPen(h) <= 7) return 'Peak';
         if (f * 0.5 > (100 - h.fit) * 0.16) return 'Tired';
@@ -140,17 +141,26 @@
     const goingPen = (h, g) => Math.min(9, 3 * Math.abs(h.going - g));
     const trueRating = (h, d, g) => h.ability + AGE[h.age] - tripPen(h, d) - goingPen(h, g) - condPen(h);
     // what anyone can work out from the form book. Never reads ability, trip or going
-    function publicEst(h, d) {
-        let w = 1.2,
-            s = 1.2 * (h.or - 7);
+    // Tuned by simulation so that no price band makes money for the punter in the long run
+    const PRIOR = 84,
+        DOUBT = [9.5, 6, 2];
+    function formBook(h, d) {
+        // Before any racing a horse is taken to be average for its age. Its rating then takes over.
+        const known = h.runs / (h.runs + 2),
+            start = known * (h.or - 7) + (1 - known) * (PRIOR + AGE[h.age]);
+        let seen = 0,
+            sum = 1.2 * start;
         for (const r of h.hist.slice(-KEEP_RUNS)) {
             const k = Math.abs(r.d - d);
             const c = [1, 0.35, 0.1][k] || 0;
-            s += c * (r.fig - (k ? 5 * k : 0));
-            w += c;
+            sum += c * (r.fig - (k ? 5 * k : 0));
+            seen += c;
         }
-        return s / w;
+        return { est: sum / (1.2 + seen), seen };
     }
+    const publicEst = (h, d) => formBook(h, d).est;
+    // The less a horse has shown at a distance, the more it might surprise there
+    const doubt = (h, d) => DOUBT[0] + DOUBT[1] / (1 + DOUBT[2] * formBook(h, d).seen);
     function racePrep(h) {
         h.fit = Math.max(30, h.fit - 5);
         h.fatigue *= 0.55;
@@ -162,14 +172,14 @@
         h.runs++;
         if (h.seasonRuns > 6) h.wear += 5;
     }
-    function price(R, ests) {
+    function price(R, ests, spreads) {
         const N = 600,
             w = ests.map(() => 0.35);
         for (let k = 0; k < N; k++) {
             let b = -1e9,
                 bi = 0;
             ests.forEach((e, i) => {
-                const v = R.n(e, 10.5);
+                const v = R.n(e, spreads[i]);
                 if (v > b) {
                     b = v;
                     bi = i;
@@ -264,6 +274,7 @@
             for (const k of ['season', 'm', 'names', 'players', 'nextId', 'retired', 'goings']) g[k] = j[k];
             g.horses = j.horses.map((h) => ({
                 ...h,
+                or: h.runs ? h.or : 0, // the first games gave unraced horses a rating
                 hist: h.hist.map((a) => Object.fromEntries(RUN.map((k, i) => [k, a[i]]))),
             }));
             return g;
@@ -377,6 +388,7 @@
             return price(
                 this.R,
                 field.map((h) => publicEst(h, r.d) - condPen(h)),
+                field.map((h) => doubt(h, r.d)),
             );
         }
         settle(r, field, odds, bets = []) {
@@ -404,7 +416,9 @@
                     if (r.cls === 1) h.big++;
                 }
                 const fig = Math.round(x.v + condPen(h) * 0.3);
-                h.or = Math.round(h.or + (fig > h.or ? 0.35 : 0.15) * (fig - h.or));
+                // the first run sets the rating, and it moves faster while little is known
+                if (!h.runs) h.or = fig;
+                else h.or = Math.round(h.or + (fig > h.or ? (h.runs < 5 ? 0.6 : 0.35) : 0.15) * (fig - h.or));
                 h.hist.push({
                     s: this.season,
                     m: this.m,
@@ -471,7 +485,7 @@
                     h.hist = [];
                     return this.newHorse(h.owner, 4);
                 }
-                h.fit = 38 + this.R.i(20);
+                h.fit = 38 + this.R.i(13);
                 h.fatigue = 0;
                 h.wear = 0;
                 h.seasonRuns = h.seasonWins = h.seasonMoney = 0;
