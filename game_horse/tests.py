@@ -52,6 +52,14 @@ class HorseGameTests(TestCase):
         self.assertEqual(len(data["meetings"]), services.MEETINGS)
         self.assertEqual(len(set(data["names"])), len(data["names"]))
 
+    def test_every_distance_builds_up_to_its_class_1_race(self):
+        data = services.race_data()
+        for distance in set(data["distances"]):
+            rows = [(k // 6, data["raceclass"][k]) for k, d in enumerate(data["distances"]) if d == distance]
+            last = next(meeting for meeting, race_class in rows if race_class == "1")
+            self.assertIn((last - 4, "2"), rows, distance)
+            self.assertIn((last - 8, "3"), rows, distance)
+
     def test_new_game_opens(self):
         response = self.new_game(human_3="on")
         game = HorseGame.objects.get(name="Winter")

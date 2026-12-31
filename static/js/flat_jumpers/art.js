@@ -26,7 +26,7 @@ window.FJArt = (() => {
     };
     /* ---------- drawing ---------- */
     const COAT = ['#6b3d22', '#8a4a22', '#3d2a20', '#9b9a96', '#4b2c1a', '#a45f2b'];
-    function horse(c, x, y, s, ph, owner, ci, num) {
+    function horse(c, x, y, s, ph, owner, ci, num, lift = 0, tilt = 0) {
         const [a, b] = SILK[owner % 6],
             coat = COAT[ci % 6],
             dk = '#0003';
@@ -38,7 +38,8 @@ window.FJArt = (() => {
         c.ellipse(0, 43, 46, 4, 0, 0, 7);
         c.fill();
         const bob = Math.sin(ph * 2) * 1.8;
-        c.translate(0, bob);
+        c.translate(0, bob - lift);
+        c.rotate(tilt);
         const leg = (hx, hy, p, far, front) => {
             const sw = Math.sin(p),
                 k = Math.cos(p);
@@ -285,6 +286,52 @@ window.FJArt = (() => {
         }
         return hz;
     }
+    // A fence runs across the track at a slant. It is drawn in strips from the far side to the near side,
+    // with each horse between two strips, so that horses pass in front of and behind it properly.
+    const fenceX = (f, y, hz, H) => f - ((y - hz) * 161) / (H - hz);
+    function fence(c, x, y, x2, y2, h, near) {
+        const w = h * 0.32,
+            band = (a, b, col) => {
+                c.fillStyle = col;
+                c.beginPath();
+                c.moveTo(x, y - a * h);
+                c.lineTo(x2, y2 - a * h);
+                c.lineTo(x2, y2 - b * h);
+                c.lineTo(x, y - b * h);
+                c.fill();
+            };
+        c.fillStyle = '#9a6c40';
+        c.beginPath();
+        c.moveTo(x, y - h);
+        c.lineTo(x + w, y - h);
+        c.lineTo(x2 + w, y2 - h);
+        c.lineTo(x2, y2 - h);
+        c.fill();
+        if (near) {
+            c.fillStyle = '#4a2f1b';
+            c.fillRect(x2, y2 - h, w, h);
+        }
+        band(0, 1, '#7a5230');
+        band(0, 0.45, '#3f8a4f');
+        band(0, 0.2, '#ff9a2e');
+        c.strokeStyle = '#a57a4d';
+        c.lineWidth = 1;
+        for (let k = 0; k < 7; k++) {
+            const a = x + ((x2 - x) * k) / 7,
+                b = y + ((y2 - y) * k) / 7;
+            c.beginPath();
+            c.moveTo(a, b - h * 0.46);
+            c.lineTo(a + 2, b - h * (1.02 + 0.05 * (k % 3)));
+            c.stroke();
+        }
+    }
+    function wing(c, x, y, h) {
+        const w = h * 1.4;
+        c.fillStyle = '#fff';
+        for (const k of [0, 0.38, 0.76]) c.fillRect(x - w, y - h * (1.5 - k), w, h * 0.13);
+        c.fillRect(x - w, y - h * 1.5, h * 0.12, h * 1.5);
+        c.fillRect(x - h * 0.12, y - h * 1.5, h * 0.12, h * 1.5);
+    }
     function hero(cv) {
         if (!cv) return;
         const [c, W, H] = fit(cv);
@@ -302,5 +349,5 @@ window.FJArt = (() => {
         for (let x = 30; x < W; x += 120) c.fillRect(x, H - 14, 6, 14);
     }
 
-    return { setSilks, silk, horse, fit, scene, hero };
+    return { setSilks, silk, horse, fit, scene, fence, fenceX, wing, hero };
 })();

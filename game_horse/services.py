@@ -10,8 +10,8 @@ from .models import HorseGame, HorseSeasonResult
 MEETINGS = 16
 MAX_SAVE_BYTES = 1_500_000  # a game is about 0.15 MB after 10 seasons
 RACE_FILES = {
-    "names": "horsenames", "distances": "distances", "raceclass": "raceclass",
-    "racenames": "racenames", "prizemoney": "prizemoney", "meetings": "meetings",
+    "names": "horsenames", "distances": "distances", "raceclass": "flat_jumpers/raceclass",
+    "racenames": "racenames", "prizemoney": "flat_jumpers/prizemoney", "meetings": "meetings",
 }
 
 
@@ -24,7 +24,7 @@ class OldSave(Exception):
 
 
 def race_data():
-    """The race and name lists, shared with the original game."""
+    """The race and name lists. All but the classes and prizes are shared with the original game."""
     data = {}
     for key, file in RACE_FILES.items():
         text = Path(finders.find(f"data/horse_game/{file}.txt")).read_text(encoding="utf-8-sig")

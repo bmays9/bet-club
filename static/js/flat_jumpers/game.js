@@ -1,7 +1,7 @@
 // Flat Jumpers screens. The rules are in engine.js and the drawing is in art.js.
 {
     const { DIST, FUR, GOING, SPLIT, FEE, STAKE, Game, condition, conditionPct, places } = HR,
-        { horse, fit, scene } = FJArt;
+        { horse, fit, scene, fence, fenceX, wing } = FJArt;
     const $ = (i) => document.getElementById(i),
         SAVED = JSON.parse($('saved').textContent),
         D = SAVED.data;
@@ -36,7 +36,7 @@
         for (const r of x) {
             if (s && r.s !== s) o += '-';
             s = r.s;
-            o += r.pos > 9 ? 0 : r.pos;
+            o += r.fig === null ? 'F' : r.pos > 9 ? 0 : r.pos;
         }
         return o || 'New';
     };
@@ -75,6 +75,10 @@
         }).join('')}</div>`;
     };
     const price = (o) => (o[0] === o[1] ? 'Evens' : o.join('/'));
+    const kind = (d) => (d >= HR.JUMPS ? 'jumps' : 'flat');
+    // what is known of a horse's jumping, shown where a jump race is being chosen or run
+    const leaps = (h, d) =>
+        d < HR.JUMPS ? '' : `<div class="mute">${HR.jumping(h) || 'Not tried over jumps'}</div>`;
     const cls = (c) => (c === 1 ? '<span class="g1">Class 1</span>' : 'Class ' + c);
     /* ---------- saving ---------- */
     // The game saves when it is made and at the end of every meeting. `waiting` is the game as it was
@@ -184,6 +188,71 @@
         const l = [...g.players].sort((a, b) => net(b) - net(a));
         return `<table><thead><tr><th></th><th>Stable</th><th class="r">Wins</th><th class="r">Season profit</th></tr></thead><tbody>${l.map((p) => `<tr><td style="width:44px">${silk(p.name, 32)}</td><td>${p.human ? '<b>' + esc(p.name) + '</b>' : esc(p.name)}</td><td class="r">${p.s.wins}</td><td class="r"><b>${gbp(net(p))}</b></td></tr>`).join('')}</tbody></table>`;
     };
+    /* ---------- big races ---------- */
+    const look = (m, r) => `<button class="nm" data-look="${m}-${r.i}">Preview</button>`;
+    // each distance's Class 3, 2 and 1 races, which come four meetings apart
+    function road() {
+        const all = [...Array(16).keys()].flatMap((m) => g.races(m).map((r) => ({ ...r, m }))),
+            cell = (r) =>
+                `<td class="${r.m < g.m ? 'gone' : ''}"><b>${esc(D.meetings[r.m])}</b><div class="mute">Meeting ${r.m + 1}, ${gbp(r.prize)}</div>${r.cls === 1 && r.m >= g.m ? look(r.m, r) : ''}</td>`;
+        return `<h2 style="margin-top:28px">The road to the big races</h2><p class="mute">A horse that runs in all three has time to be back at its peak for each one.</p><div class="scroll"><table class="road"><thead><tr><th></th><th>Class 3</th><th>Class 2</th><th>Class 1</th></tr></thead><tbody>${DIST.map(
+            (d, i) => {
+                const last = all.find((r) => r.d === i && r.cls === 1),
+                    at = (k) => all.find((r) => r.d === i && r.m === last.m - k);
+                return `<tr><td><b>${d}</b><div class="mute">${kind(i)}</div></td>${cell(at(8))}${cell(at(4))}${cell(last)}</tr>`;
+            },
+        ).join('')}</tbody></table></div>`;
+    }
+    const ORD = (n) => n + (['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th');
+    // The form behind a Class 1 race. Before the runners are known it covers the likeliest six.
+    function preview(r, field) {
+        const { runners, met, links } = g.preview(r, field);
+        if (runners.length < 2)
+            return '<p>Not enough horses have earned the rating for this race yet. Look again after a few meetings.</p>';
+        const when = (x) =>
+                x.s === g.season ? '' : x.s === g.season - 1 ? ' last season' : ` in season ${x.s}`,
+            place = (x) => `${esc(D.meetings[x.m])}${when(x)}`,
+            nm = (h) => `<b>${esc(h.name)}</b>`,
+            list = runners.slice(0, 6);
+        const wins = (h) => {
+            const w = h.hist.filter((x) => x.pos === 1 && x.fig !== null && x.d === r.d).length;
+            return w
+                ? `${w} win${w > 1 ? 's' : ''} at ${DIST[r.d]}`
+                : h.figs[r.d] === null
+                  ? `New to ${DIST[r.d]}`
+                  : `No wins at ${DIST[r.d]} lately`;
+        };
+        return `<h3>${field ? 'The leading contenders' : 'The likeliest contenders'}</h3><div class="scroll"><table><thead><tr><th></th><th>Horse</th><th class="r">Rating</th><th class="r">Best at ${DIST[r.d]}</th><th>Fitness</th></tr></thead><tbody>${list
+            .map(
+                (h) =>
+                    `<tr><td>${silk(h.owner, 30)}</td><td>${nm(h)}<div class="mute">${esc(h.owner)}. ${wins(h)}${r.d >= HR.JUMPS && h.jumped ? '. ' + HR.jumping(h) : ''}</div></td><td class="r">${h.or}</td><td class="r"><b>${h.figs[r.d] ?? ''}</b></td><td class="${condition(h).replace(' ', '-')}"><span class="cl">${condition(h)}</span></td></tr>`,
+            )
+            .join('')}</tbody></table></div><h3>Where they have met</h3>${
+            met
+                .slice(0, 5)
+                .map(
+                    (x) =>
+                        `<p class="met"><span class="mute">${DIST[x.d]} Class ${x.c}, ${place(x)}</span><br>${x.l.map((y) => `${nm(y.h)} ${y.fig === null ? 'fell' : ORD(y.pos)}`).join(', ')}</p>`,
+                )
+                .join('') || '<p>None of these have raced each other yet.</p>'
+        }${
+            links.length
+                ? `<h3>Links between horses that have not met</h3>${links
+                      .slice(0, 3)
+                      .map(
+                          (x) =>
+                              `<p class="met">${nm(x.a)} beat ${esc(x.via.name)} at ${place(x.won)}, and ${esc(x.via.name)} beat ${nm(x.b)} at ${place(x.lost)}.</p>`,
+                      )
+                      .join('')}`
+                : ''
+        }`;
+    }
+    function lookAt(m, i) {
+        const r = g.races(m)[i];
+        $('dlgb').innerHTML =
+            `<div class="line sp" style="flex-wrap:nowrap"><div><h2>${esc(r.name)}</h2><p class="mute">${esc(D.meetings[m])}, meeting ${m + 1}. ${cls(r.cls)}, ${DIST[r.d]} ${kind(r.d)}, ${gbp(r.prize)}</p></div><button class="alt" id="x">Close</button></div><div class="pre">${preview(r)}</div>`;
+        $('dlg').showModal();
+    }
     const V = {
         meeting() {
             const l = g.horses.filter((h) => h.owner === me().name),
@@ -192,11 +261,11 @@
                 .races()
                 .map(
                     (r) =>
-                        `<div class="race"><b>${TIME[r.i]}</b><div><b>${esc(r.name)}</b><div class="mute">${cls(r.cls)}, ${DIST[r.d]}${r.young ? ', 3 and 4-year-olds' : ''}</div></div><b class="d r">${DIST[r.d]}</b><b class="r">${gbp(r.prize)}</b></div>`,
+                        `<div class="race"><b>${TIME[r.i]}</b><div><b>${esc(r.name)}</b><div class="mute">${cls(r.cls)}, ${DIST[r.d]} ${kind(r.d)}${r.young ? ', 3 and 4-year-olds' : ''}${r.cls === 1 ? `. ${look(g.m, r)}` : ''}</div></div><b class="d r">${DIST[r.d]}</b><b class="r">${gbp(r.prize)}</b></div>`,
                 )
                 .join(
                     '',
-                )}</div></section><section><h2>Standings</h2><div style="margin-top:8px">${standings()}</div><h2 style="margin-top:28px">${people().length > 1 ? esc(me().name) : 'Your horses'}</h2><div class="stat"><span><b class="Peak">${c(['Peak'])}</b>at their peak</span><span><b class="Building">${c(['Building', 'Rusty'])}</b>building fitness</span><span><b class="Off-peak">${c(['Off peak'])}</b>off their peak</span><span><b class="Tired">${c(['Tired', 'Overraced'])}</b>need a rest</span></div></section></div>`;
+                )}</div>${road()}</section><section><h2>Standings</h2><div style="margin-top:8px">${standings()}</div><h2 style="margin-top:28px">${people().length > 1 ? esc(me().name) : 'Your horses'}</h2><div class="stat"><span><b class="Peak">${c(['Peak'])}</b>at their peak</span><span><b class="Building">${c(['Building', 'Rusty'])}</b>building fitness</span><span><b class="Off-peak">${c(['Off peak'])}</b>off their peak</span><span><b class="Tired">${c(['Tired', 'Overraced'])}</b>need a rest</span></div></section></div>`;
         },
         entries() {
             const ahead = [1, 2, 3].map((k) => g.m + k).filter((m) => m < 16),
@@ -231,11 +300,11 @@
                .races(ahead[0])
                .map(
                    (x) =>
-                       `<span class="${big(x) ? 'big' : ''}"><b>${DIST[x.d]}</b>Class ${x.cls}, ${gbp(x.prize)}${x.young ? '<br>Ages 3 and 4' : ''}</span>`,
+                       `<span class="${big(x) ? 'big' : ''}"><b>${DIST[x.d]}</b>Class ${x.cls}, ${gbp(x.prize)}${x.young ? '<br>Ages 3 and 4' : ''}${x.cls === 1 ? '<br>' + look(ahead[0], x) : ''}</span>`,
                )
                .join(
                    '',
-               )}</div>${later.length ? `<p>Big races after that: ${later.map((x) => `<b>${DIST[x.d]}</b> at ${esc(D.meetings[x.m])} (Class ${x.cls}, ${gbp(x.prize)})`).join(', ')}.</p>` : ''}`
+               )}</div>${later.length ? `<p>Big races after that: ${later.map((x) => `<b>${DIST[x.d]}</b> at ${esc(D.meetings[x.m])} (Class ${x.cls}, ${gbp(x.prize)})${x.cls === 1 ? ' ' + look(x.m, x) : ''}`).join(', ')}.</p>` : ''}`
          : '<h3>This is the last meeting of the season</h3><p>Every horse is rested before the next one.</p>'
  }</section>
  <div class="line sp"><h2>${esc(r.name)}</h2><span>${n} runner${n === 1 ? '' : 's'}, entry fees ${gbp(fee)}</span></div><p class="mute">${r.young ? 'For 3 and 4-year-olds only.' : r.cls > 2 ? `For horses rated ${HR.CLASS_MAX[r.cls]} or lower.` : `For horses rated ${HR.CLASS_MIN[r.cls]} or higher.`} Going: ${going()}. ${big(r) ? 'Listed by rating and form at this distance.' : 'Listed with horses ready to run first.'} Dark green marks a horse's best distances so far.${soon.length ? ' A gold bar marks a distance with a big race at the next meeting.' : ''}</p><p class="msg" id="msg" role="status"></p>
@@ -243,7 +312,7 @@
      .map((h) => {
          const at = inR(h.id),
              ok = g.eligible(h, r);
-         return `<div class="h ${at === ui.sel ? 'in' : ''} ${ok ? '' : 'no'}">${silk(h.owner, 34)}<div><button class="nm" data-h="${h.id}">${esc(h.name)}</button><div class="mute">Age ${h.age}, form <span class="form">${form(h)}</span></div></div>${cond(h)}${trip(h, r.d, soon)}<div class="or r"><b>${h.or}</b><div class="mute">rating</div></div><div class="act">${ok || at >= 0 ? `<button class="${at === ui.sel ? 'go' : 'alt'}" style="width:100%;padding:8px" data-e="${h.id}">${at < 0 ? 'Enter' : at === ui.sel ? 'Entered' : 'In ' + TIME[at]}</button>` : `<span class="mute">${r.young && h.age > 4 ? 'Too old' : h.runs ? `Rated too ${h.or > 100 ? 'high' : 'low'}` : 'Must race first'}</span>`}</div></div>`;
+         return `<div class="h ${at === ui.sel ? 'in' : ''} ${ok ? '' : 'no'}">${silk(h.owner, 34)}<div><button class="nm" data-h="${h.id}">${esc(h.name)}</button><div class="mute">Age ${h.age}, form <span class="form">${form(h)}</span></div>${leaps(h, r.d)}</div>${cond(h)}${trip(h, r.d, soon)}<div class="or r"><b>${h.or}</b><div class="mute">rating</div></div><div class="act">${ok || at >= 0 ? `<button class="${at === ui.sel ? 'go' : 'alt'}" style="width:100%;padding:8px" data-e="${h.id}">${at < 0 ? 'Enter' : at === ui.sel ? 'Entered' : 'In ' + TIME[at]}</button>` : `<span class="mute">${r.young && h.age > 4 ? 'Too old' : h.or ? `Rated too ${h.or > 100 ? 'high' : 'low'}` : 'Must race first'}</span>`}</div></div>`;
      })
      .join('')}</div></div>`;
         },
@@ -257,13 +326,15 @@
             const max = STAKE[r.cls],
                 b = ui.bets.find((x) => x.player === me().name),
                 s = ui.pick;
-            return `<div class="w play"><div class="line sp"><div><p class="mute">Race ${ui.race + 1} of 6, ${esc(D.meetings[g.m])}</p><h1>${TIME[ui.race]} ${esc(r.name)}</h1><p>${cls(r.cls)}, ${DIST[r.d]}, ${going()}. ${gbp(r.prize)} in prizes, ${gbp(r.prize * SPLIT[0])} to the winner.</p></div><button class="go" data-go="run">Start the race</button></div>
+            return `<div class="w play"><div class="line sp"><div><p class="mute">Race ${ui.race + 1} of 6, ${esc(D.meetings[g.m])}</p><h1>${TIME[ui.race]} ${esc(r.name)}</h1><p>${cls(r.cls)}, ${DIST[r.d]} ${kind(r.d)}, ${going()}. ${gbp(r.prize)} in prizes, ${gbp(r.prize * SPLIT[0])} to the winner.</p></div><button class="go" data-go="run">Start the race</button></div>
  <div class="two" style="margin-top:14px"><div class="list">${i
      .map((k) => {
          const h = f[k];
-         return `<div class="runner"><span class="cloth">${k + 1}</span>${silk(h.owner, 36)}<div><button class="nm" data-h="${h.id}">${esc(h.name)}</button><div class="mute">${human(h.owner) ? '<b>' + esc(h.owner) + '</b>' : esc(h.owner)}, age ${h.age}, ${h.runs ? 'rated ' + h.or : 'not rated yet'}, form <span class="form">${form(h)}</span></div></div>${cond(h)}<button class="odds" data-pick="${k}" aria-pressed="${s === k}">${price(ui.odds[k])}</button></div>`;
+         return `<div class="runner"><span class="cloth">${k + 1}</span>${silk(h.owner, 36)}<div><button class="nm" data-h="${h.id}">${esc(h.name)}</button><div class="mute">${human(h.owner) ? '<b>' + esc(h.owner) + '</b>' : esc(h.owner)}, age ${h.age}, ${h.or ? 'rated ' + h.or : 'not rated yet'}, form <span class="form">${form(h)}</span></div>${leaps(h, r.d)}</div>${cond(h)}<button class="odds" data-pick="${k}" aria-pressed="${s === k}">${price(ui.odds[k])}</button></div>`;
      })
-     .join('')}</div>
+     .join(
+         '',
+     )}${r.cls === 1 ? `<section class="pre"><h2>Big race preview</h2>${preview(r, f)}</section>` : ''}</div>
  <aside class="slip"><h2>Bet slip</h2>${who('data-better', ui.better)}${b ? `<p style="margin-top:10px"><b>${gbp(b.stake)} ${b.ew ? 'each way' : 'to win'}</b> on ${esc(hs(b.id).name)} at ${price(ui.odds[b.k])}.</p><button class="alt" id="unbet" style="margin-top:12px">Remove bet</button>` : s == null ? `<p class="mute" style="margin-top:8px">Pick a horse's odds to bet. One bet a race, up to ${gbp(max)}.</p>` : `<p style="margin-top:8px"><b>${esc(f[s].name)}</b> at ${price(ui.odds[s])}</p><div class="seg"><button data-ew="0" aria-pressed="${!ui.ew}">Win</button><button data-ew="1" aria-pressed="${!!ui.ew}" ${pl < 2 ? 'disabled' : ''}>Each way</button></div><label for="stake">Stake</label><input id="stake" type="number" inputmode="numeric" min="10" step="10" max="${max}" value="${ui.stake || 100}"><p id="ret" style="margin:10px 0"></p><button class="go" id="bet" style="width:100%">Place bet</button><p class="msg" id="msg" role="status"></p>`}<p class="mute" style="margin-top:12px">${pl < 2 ? 'Win only with this few runners.' : `Each way pays ${pl} places at 1/${fr} of the odds.`}</p></aside></div></div>`;
         },
         run() {
@@ -274,7 +345,7 @@
                 w = R[0],
                 r = g.races()[ui.race],
                 all = ui.settled;
-            return `<div class="w play"><div class="win">${silk(w.owner, 110)}<div><p class="mute">Winner, ${esc(r.name)}</p><h1>${esc(w.n)}</h1><p>${esc(w.owner)}, ${price(w.o)}, wins ${gbp(w.z)}</p></div></div><div class="line sp" style="margin:18px 0 6px"><div>${all.length ? all.map((b) => `<p>${people().length > 1 ? esc(b.player) + ': ' : ''}${esc(b.n)} ${b.back > 0 ? `returned <b>${gbp(b.back)}</b> from a ${gbp(b.cost)} bet` : `lost ${gbp(b.cost)}`}.</p>`).join('') : '<p>No bets on this race.</p>'}</div><button class="go" id="next">${nextRace(ui.race + 1) < 6 ? 'Next race' : 'Finish the meeting'}</button></div><div class="scroll"><table><thead><tr><th></th><th></th><th>Horse</th><th class="r">Behind</th><th class="r">Odds</th><th class="r">Rating earned</th><th class="r">Prize</th></tr></thead><tbody>${R.map((x, i) => `<tr><td><b>${i + 1}</b></td><td>${silk(x.owner, 30)}</td><td><button class="nm" data-h="${x.id}">${esc(x.n)}</button><div class="mute">${esc(x.owner)}${x.note ? ', ' + x.note.toLowerCase() : ''}</div></td><td class="r">${i ? x.by : ''}</td><td class="r">${price(x.o)}</td><td class="r">${x.fig}</td><td class="r"><b>${x.z ? gbp(x.z) : ''}</b></td></tr>`).join('')}</tbody></table></div></div>`;
+            return `<div class="w play"><div class="win">${silk(w.owner, 110)}<div><p class="mute">Winner, ${esc(r.name)}</p><h1>${esc(w.n)}</h1><p>${esc(w.owner)}, ${price(w.o)}, wins ${gbp(w.z)}</p></div></div><div class="line sp" style="margin:18px 0 6px"><div>${all.length ? all.map((b) => `<p>${people().length > 1 ? esc(b.player) + ': ' : ''}${esc(b.n)} ${b.back > 0 ? `returned <b>${gbp(b.back)}</b> from a ${gbp(b.cost)} bet` : `lost ${gbp(b.cost)}`}.</p>`).join('') : '<p>No bets on this race.</p>'}</div><button class="go" id="next">${nextRace(ui.race + 1) < 6 ? 'Next race' : 'Finish the meeting'}</button></div><div class="scroll"><table><thead><tr><th></th><th></th><th>Horse</th><th class="r">Behind</th><th class="r">Odds</th><th class="r">Rating earned</th><th class="r">Prize</th></tr></thead><tbody>${R.map((x, i) => `<tr><td><b>${x.fell ? 'F' : i + 1}</b></td><td>${silk(x.owner, 30)}</td><td><button class="nm" data-h="${x.id}">${esc(x.n)}</button><div class="mute">${esc(x.owner)}${x.note ? ', ' + x.note.toLowerCase() : ''}</div></td><td class="r">${i ? x.by : ''}</td><td class="r">${price(x.o)}</td><td class="r">${x.fig ?? ''}</td><td class="r"><b>${x.z ? gbp(x.z) : ''}</b></td></tr>`).join('')}</tbody></table></div></div>`;
         },
         stable() {
             const n = people()[ui.own || 0].name;
@@ -371,12 +442,14 @@
             n: x.h.name,
             owner: x.h.owner,
             v: x.v,
+            at: x.at,
+            fell: x.fell,
             k: f.indexOf(x.h),
             o: ui.odds[f.indexOf(x.h)],
             note: x.note,
-            z: Math.round(r.prize * (SPLIT[i] || 0)),
+            z: x.fell ? 0 : Math.round(r.prize * (SPLIT[i] || 0)),
             fig: x.h.hist.at(-1).fig,
-            by: i ? gap(res[0].v - x.v) : '',
+            by: x.fell ? '' : i ? gap(res[0].v - x.v) : '',
         }));
         ui.settled = bets.map((b) => ({ player: b.player, n: b.h.name, back: b.back, cost: b.cost }));
     }
@@ -391,10 +464,16 @@
         let [c, W, H] = fit(cv);
         const n = R.length,
             L = W * 5.5 + FUR[r.d] * 90,
-            s = Math.min(1.15, H / 330, W / 620);
+            s = Math.min(1.15, H / 330, W / 620),
+            // where the fences are, as distances along the course. None on the flat
+            jumps = Array.from(
+                { length: HR.FENCES[r.d - HR.JUMPS] || 0 },
+                (_, i, k = HR.FENCES[r.d - HR.JUMPS]) => L * (0.1 + (0.8 * i) / (k - 1)),
+            );
         const run = R.map((x, i) => ({
             ...x,
-            gap: Math.min(W * 0.85, (R[0].v - x.v) * 7 * s),
+            gap: Math.max(0, Math.min(W * 0.85, (R[0].v - x.v) * 7 * s)),
+            end: x.fell ? jumps[x.at - 1] + 115 * s : Infinity, // a horse that falls gets no further
             e: Math.sin(i * 12.9 + ui.race) * W * 0.16,
             p: i * 1.3,
             q: Math.cos(i * 7.3 + g.m) * W * 0.05,
@@ -413,35 +492,69 @@
             if (u > 1.16) return done();
             const k = Math.min(1, u),
                 fade = 1 - Math.pow(k, 3);
-            const X = (x) =>
+            const go = (x) =>
                 L * u -
                 x.gap * Math.pow(Math.min(1.1, u), 2.5) +
                 (x.e * Math.sin(Math.PI * Math.min(1, k * 1.05 + 0.05)) + x.q * Math.sin(u * 16 + x.p)) *
                     fade;
-            const lead = Math.max(...run.map(X)),
+            const X = (x) => Math.min(go(x), x.end);
+            const lead = Math.max(...run.map((x) => go(x) - (x.fell ? W : 0))),
                 cam = Math.min(lead - W * 0.66, L - W * 0.72),
                 hz = scene(c, W, H, cam + 900, L - cam),
                 top = hz + H * 0.1,
                 gapY = Math.min(H * 0.055, (H * 0.4) / n);
-            lane.forEach((x, i) =>
+            const size = (i) => s * (0.62 + (0.3 * i) / n),
+                ground = (i) => top + i * gapY + 43 * size(i),
+                edge = (i) => (i ? (ground(i - 1) + ground(i)) / 2 : ground(0) - gapY * 0.6),
+                front = ground(n - 1) + gapY * 0.8,
+                near = jumps.map((x) => x - cam).filter((x) => x > -W * 0.4 && x < W * 1.4),
+                fx = (f, y) => fenceX(f, y, hz, H),
+                tall = (i) => size(i) * 28;
+            for (const q of near) wing(c, fx(q, edge(0)), edge(0), tall(0));
+            lane.forEach((x, i) => {
+                const y = edge(i),
+                    y2 = i < n - 1 ? edge(i + 1) : front;
+                for (const q of near) fence(c, fx(q, y), y, fx(q, y2), y2, tall(i), i === n - 1);
+                const z = size(i),
+                    // fences lean, so a horse meets one where the fence crosses its own lane
+                    lean = jumps.length ? fx(0, ground(i)) : 0,
+                    hx = X(x) - cam - 60 * s + lean;
+                let lift = 0,
+                    tilt = 0;
+                jumps.forEach((q, k) => {
+                    const o = (X(x) - 60 * s - q) / (120 * z);
+                    if (Math.abs(o) >= 1) return;
+                    const bad = x.at === k + 1;
+                    lift = (bad ? 34 : 52) * (1 - o * o);
+                    tilt = (bad && o > 0 ? 0.7 : 0.34) * o;
+                });
+                const down = go(x) > x.end; // on the ground, left behind by the others
+                if (down) {
+                    lift = 0;
+                    tilt = Math.max(0, 0.5 - (go(x) - x.end) / 400);
+                }
                 horse(
                     c,
-                    X(x) - cam - 60 * s,
+                    hx,
                     top + i * gapY,
-                    s * (0.62 + (0.3 * i) / n),
-                    u * T * 9 + x.p,
+                    z,
+                    down ? 1.2 : lift ? 2.2 + 0.5 * Math.sign(tilt) : u * T * 9 + x.p,
                     by(x.owner).silk,
                     x.n.length + x.k,
                     x.k + 1,
-                ),
-            );
+                    lift,
+                    tilt,
+                );
+            });
+            for (const q of near) wing(c, fx(q, front), front, tall(n));
             c.fillStyle = '#fff';
             c.fillRect(0, H - 20, W, 5);
             for (let x = -((cam * 1.3) % 130); x < W; x += 130) c.fillRect(x, H - 20, 6, 20);
             $('pr').style.width = k * 100 + '%';
             if (!f.l || t - f.l > 350) {
                 f.l = t;
-                $('call').innerHTML = [...run]
+                $('call').innerHTML = run
+                    .filter((x) => go(x) <= x.end)
                     .sort((a, b) => X(b) - X(a))
                     .slice(0, 5)
                     .map((x, i) => `<div>${i + 1} ${silk(x.owner, 20)} ${esc(x.n)}</div>`)
@@ -496,7 +609,7 @@
         if (!h) return;
         const l = h.hist.slice(-12).reverse();
         $('dlgb').innerHTML =
-            `<div class="line sp" style="flex-wrap:nowrap"><div class="line" style="flex-wrap:nowrap">${silk(h.owner, 56)}<div><h2>${esc(h.name)}</h2><p class="mute">${esc(h.owner)}, age ${h.age}, ${h.runs ? 'rated ' + h.or : 'not rated yet'}</p></div></div><button class="alt" id="x">Close</button></div><div class="stat"><span><b>${h.runs}</b>runs</span><span><b>${h.wins}</b>wins</span><span><b>${h.big}</b>Class 1 wins</span><span><b>${gbp(h.money)}</b>prize money</span></div>${h.retired ? '' : cond(h)}<h3 style="margin:18px 0 8px">Best rating at each distance</h3>${trip(h)}<h3 style="margin:20px 0 4px">Recent races</h3>${l.length ? `<div class="scroll"><table><thead><tr><th>Season</th><th>Course</th><th>Distance</th><th>Going</th><th class="r">Finish</th><th class="r">Rating</th></tr></thead><tbody>${l.map((r) => `<tr><td>${r.s}</td><td>${esc(D.meetings[r.m])}</td><td>${DIST[r.d]}</td><td>${GOING[r.g]}</td><td class="r"><b>${r.pos}</b> of ${r.n}</td><td class="r">${r.fig}</td></tr>`).join('')}</tbody></table></div>` : `<p>${h.retired ? `Retired after season ${h.retired}.` : 'Has not raced yet.'}</p>`}`;
+            `<div class="line sp" style="flex-wrap:nowrap"><div class="line" style="flex-wrap:nowrap">${silk(h.owner, 56)}<div><h2>${esc(h.name)}</h2><p class="mute">${esc(h.owner)}, age ${h.age}, ${h.or ? 'rated ' + h.or : 'not rated yet'}${h.jumped ? ', ' + HR.jumping(h).toLowerCase() : ''}</p></div></div><button class="alt" id="x">Close</button></div><div class="stat"><span><b>${h.runs}</b>runs</span><span><b>${h.wins}</b>wins</span><span><b>${h.big}</b>Class 1 wins</span>${h.jumped ? `<span><b>${h.falls}</b>fall${h.falls === 1 ? '' : 's'} in ${h.jumped} jump race${h.jumped === 1 ? '' : 's'}</span>` : ''}<span><b>${gbp(h.money)}</b>prize money</span></div>${h.retired ? '' : cond(h)}<h3 style="margin:18px 0 8px">Best rating at each distance</h3>${trip(h)}<h3 style="margin:20px 0 4px">Recent races</h3>${l.length ? `<div class="scroll"><table><thead><tr><th>Season</th><th>Course</th><th>Distance</th><th>Going</th><th class="r">Finish</th><th class="r">Rating</th></tr></thead><tbody>${l.map((r) => `<tr><td>${r.s}</td><td>${esc(D.meetings[r.m])}</td><td>${DIST[r.d]}</td><td>${GOING[r.g]}</td><td class="r">${r.fig === null ? 'Fell' : `<b>${r.pos}</b> of ${r.n}`}</td><td class="r">${r.fig ?? ''}</td></tr>`).join('')}</tbody></table></div>` : `<p>${h.retired ? `Retired after season ${h.retired}.` : 'Has not raced yet.'}</p>`}`;
         $('dlg').showModal();
     }
     function ret() {
@@ -599,6 +712,7 @@
         }
         if (d.go) return go(d.go);
         if (d.h) return sheet(+d.h);
+        if (d.look) return lookAt(...d.look.split('-').map(Number));
         if (STEP[b.id]) return STEP[b.id]();
         if (ACT[b.id]) msg = ACT[b.id]();
         else if (d.sel) ui.sel = +d.sel;

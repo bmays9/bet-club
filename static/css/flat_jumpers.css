@@ -757,3 +757,21 @@
         margin-block: 8px;
     }
 }
+
+/* big race preview and the road to the big races */
+#fj .pre h3 {
+    margin: 18px 0 6px;
+}
+#fj section.pre {
+    margin-top: 28px;
+}
+#fj .met {
+    padding: 7px 0;
+    border-bottom: 1px solid #e3e9e5;
+}
+#fj .road td {
+    vertical-align: top;
+}
+#fj .road .gone {
+    opacity: 0.45;
+}
