@@ -52,13 +52,17 @@ class HorseGameTests(TestCase):
         self.assertEqual(len(data["meetings"]), services.MEETINGS)
         self.assertEqual(len(set(data["names"])), len(data["names"]))
 
-    def test_every_distance_builds_up_to_its_class_1_race(self):
+    def test_big_races_leave_time_to_prepare(self):
         data = services.race_data()
+        classes = data["raceclass"]
+        for meeting in range(4, services.MEETINGS):
+            self.assertIn(classes[meeting * 6 + 5], ("1", "2"), f"meeting {meeting + 1} ends with a big race")
         for distance in set(data["distances"]):
-            rows = [(k // 6, data["raceclass"][k]) for k, d in enumerate(data["distances"]) if d == distance]
+            rows = [(k // 6, classes[k]) for k, d in enumerate(data["distances"]) if d == distance]
+            self.assertEqual([c for _, c in rows if c in "12"], ["2", "1"], distance)
             last = next(meeting for meeting, race_class in rows if race_class == "1")
-            self.assertIn((last - 4, "2"), rows, distance)
-            self.assertIn((last - 8, "3"), rows, distance)
+            warm_ups = [c for meeting, c in rows if last - meeting in (3, 4) and c in "23"]
+            self.assertTrue(warm_ups, distance)
 
     def test_new_game_opens(self):
         response = self.new_game(human_3="on")
@@ -69,7 +73,7 @@ class HorseGameTests(TestCase):
 
     def test_new_game_needs_a_person_and_different_names(self):
         self.assertContains(self.new_game(human_0=""), "At least one stable")
-        self.assertContains(self.new_game(stable_1="YOUR STABLE"), "different name")
+        self.assertContains(self.new_game(stable_1="BET CLUB RACING"), "different name")
         self.assertFalse(HorseGame.objects.filter(name="Winter").exists())
 
     def test_silks_are_chosen_for_each_stable(self):

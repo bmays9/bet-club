@@ -56,7 +56,12 @@
     ];
     const SPLIT = [0.5, 0.22, 0.12, 0.08, 0.05, 0.03],
         FEE = 0.05,
-        CLASS_MAX = { 4: 104, 3: 114, 2: 999, 1: 999 },
+        TOP = 100000, // the most a forecast or a multiple can return
+        EARLYOVER = 1.25, // the bookmaker's margin on them, higher because so much can change
+        WIDE = 1.5, // and how much less sure the form is that far ahead
+        EARLY = 4, // early prices open this many meetings before a Class 1 or 2 race
+        MOVE = 0.5, // how far the biggest bet allowed moves the odds
+        CLASS_MAX = { 4: 104, 3: 999, 2: 999, 1: 999 },
         CLASS_MIN = { 1: 84, 2: 82 },
         KEEP_RUNS = 14,
         JUMPS = 4; // races from this distance up (2m) are over fences
@@ -156,36 +161,59 @@
        or fall, but a poor jumper does so more often, and there are more falls over longer distances.
        Each jump race gives a horse a mark near its real skill, and jumpEst is all that anyone knows. */
     const FENCES = [5, 6, 7, 9],
-        FALL = [0.02, 0.025, 0.03, 0.04];
+        FALL = [0.012, 0.015, 0.018, 0.024];
     const jumpEst = (h) => h.jmarks / (h.jumped + 1);
     const fallRisk = (skill, d) => (d < JUMPS ? 0 : FALL[d - JUMPS] * Math.exp(-0.5 * skill));
     const jumping = (h) => {
         const e = jumpEst(h);
         return !h.jumped ? '' : e > 0.45 ? 'Good jumper' : e < -0.45 ? 'Poor jumper' : 'Fair jumper';
     };
-    // what anyone can work out from the form book. Never reads ability, trip or going
-    // Tuned by simulation so that no price band makes money for the punter in the long run
-    const PRIOR = 84,
-        DOUBT = [9.5, 6, 2];
+    /* What anyone can work out from the form book. It reads results and ages, never ability, trip or going.
+       Most horses have one distance, and lose more the further they race from it. So for each possible best
+       distance and level it asks how well that explains the horse's results, then averages over them.
+       A horse that has shone at 5f is therefore expected to do worse at 1m4f until it has shown otherwise. */
+    const AWAY = [0, 10, 20, 30],
+        LEVELS = Array.from({ length: 17 }, (_, i) => 66 + i * 4),
+        LUCK = 9.5; // how much a run can differ from what a horse is worth
+    const books = new WeakMap();
     function formBook(h, d) {
-        // Before any racing a horse is taken to be average for its age. Its rating then takes over.
-        const known = h.or ? h.runs / (h.runs + 2) : 0,
-            start = known * (h.or - 7) + (1 - known) * (PRIOR + AGE[h.age]);
-        let seen = 0,
-            sum = 1.2 * start;
-        for (const r of h.hist.slice(-KEEP_RUNS)) {
-            if (r.fig === null) continue; // it fell, which says nothing about its speed
-            const k = Math.abs(r.d - d);
-            const c = [1, 0.35, 0.1][k] || 0;
-            sum += c * (r.fig - (k ? 5 * k : 0));
-            seen += c;
+        let b = books.get(h);
+        if (!b || b.runs !== h.runs || b.age !== h.age) {
+            const runs = h.hist.filter((r) => r.fig !== null).slice(-KEEP_RUNS),
+                grid = [];
+            for (let best = 0; best < 8; best++)
+                for (const level of LEVELS) {
+                    let w = -((level - 99) ** 2) / (2 * 11 ** 2);
+                    for (const r of runs) {
+                        const age = AGE[r.a ?? h.age],
+                            due = level + age - 6 - AWAY[Math.min(3, Math.abs(best - r.d))];
+                        w -= (r.fig - due) ** 2 / (2 * LUCK ** 2);
+                    }
+                    grid.push([best, level, w]);
+                }
+            const top = Math.max(...grid.map((x) => x[2]));
+            b = { runs: h.runs, age: h.age, at: [] };
+            for (let at = 0; at < 8; at++) {
+                let t = 0,
+                    m = 0,
+                    q = 0;
+                for (const [best, level, w] of grid) {
+                    const k = Math.exp(w - top),
+                        v = level + AGE[h.age] - 4 - AWAY[Math.min(3, Math.abs(best - at))];
+                    t += k;
+                    m += k * v;
+                    q += k * v * v;
+                }
+                m /= t;
+                b.at.push({ est: m, doubt: Math.sqrt(Math.max(0, q / t - m * m) * 0.8 + 62) });
+            }
+            books.set(h, b);
         }
-        return { est: sum / (1.2 + seen), seen };
+        return b.at[d];
     }
     const publicEst = (h, d) => formBook(h, d).est;
     // The less a horse has shown at a distance, the more it might surprise there
-    const doubt = (h, d) =>
-        DOUBT[0] + DOUBT[1] / (1 + DOUBT[2] * formBook(h, d).seen) + (d >= JUMPS && !h.jumped ? 1 : 0);
+    const doubt = (h, d) => formBook(h, d).doubt + (d >= JUMPS && !h.jumped ? 1 : 0);
     function racePrep(h) {
         h.rest++;
         h.fatigue *= 0.55;
@@ -197,9 +225,10 @@
         h.runs++;
         if (h.seasonRuns > 6) h.wear += 4;
     }
-    function price(R, ests, spreads, falls) {
+    // Each runner's chance of winning, from the form book. They add up to 1
+    function chances(R, ests, spreads, falls) {
         const N = 600,
-            w = ests.map(() => 0.35);
+            w = ests.map(() => 0.25);
         for (let k = 0; k < N; k++) {
             let b = -1e9,
                 bi = 0;
@@ -213,9 +242,12 @@
             w[bi]++;
         }
         const t = w.reduce((a, b) => a + b);
-        const over = 1.08 + 0.008 * ests.length;
-        return w.map((x) => {
-            const p = Math.min(0.85, Math.pow(x / t, 0.96) * over);
+        return w.map((x) => x / t);
+    }
+    // The odds for those chances, with the bookmaker's margin added
+    function quote(book, over = 1.08 + 0.008 * book.length) {
+        return book.map((x) => {
+            const p = Math.min(0.85, Math.pow(x, 0.96) * over);
             return LADDER.reduce((c, o) =>
                 Math.abs(Math.log(o[1] / (o[0] + o[1]) / p)) < Math.abs(Math.log(c[1] / (c[0] + c[1]) / p))
                     ? o
@@ -223,6 +255,14 @@
             );
         });
     }
+    // what a multiple returns if every horse in it wins
+    const multiple = (stake, legs) =>
+        Math.round(
+            Math.min(
+                TOP,
+                legs.reduce((a, x) => a * (x.o[0] / x.o[1] + 1), stake),
+            ),
+        );
     const places = (n) => (n >= 12 ? [4, 4] : n >= 8 ? [3, 5] : n >= 5 ? [2, 4] : [1, 1]);
     function runRace(R, field, race, g) {
         // field: horses
@@ -245,7 +285,7 @@
                     const risk = fallRisk(h.jump, race.d),
                         y = R();
                     v += 3 * h.jump;
-                    if (y < risk * 4) at = 1 + R.i(FENCES[race.d - JUMPS]);
+                    if (y < risk * 6) at = 1 + R.i(FENCES[race.d - JUMPS]);
                     if (y < risk) {
                         fell = true;
                         note = 'Fell at fence ' + at;
@@ -261,7 +301,7 @@
         return res;
     }
     // a run is saved as a short list in this order, which keeps saved games small
-    const RUN = ['s', 'm', 'd', 'g', 'pos', 'n', 'fig', 'z', 'c'];
+    const RUN = ['s', 'm', 'd', 'g', 'pos', 'n', 'fig', 'z', 'c', 'a'];
     // Computer stables. `tol` is how much tiredness they accept, `vol` how many extra runners they like, and
     // `plan` is a place in PLANS: how many meetings before a Class 1 race they stop running horses that
     // suit it, and how many horses they do that for.
@@ -283,6 +323,15 @@
         ['Balanced', 'Rests some of its best horses before each big race.'],
         ['Patient', 'Rests its best horses so that they reach the big races at their peak.'],
     ];
+    // How each stable bets. They know no more than the form book shows
+    const BETTORS = {
+        favourites: 'Bets often and in small amounts, on one of the two shortest prices.',
+        own: 'Backs its own runners, and bets more when it likes the chance.',
+        value: 'Forms its own view of the race, and bets only when the odds look too big.',
+        outsiders: 'Likes a long price, usually each way.',
+    };
+    const bettorOf = (p) => ['favourites', 'own', 'value', 'favourites', 'outsiders', 'own'][p.silk % 6];
+    const HUNCH = 14; // how far out a stable can be about its own horses, in rating points
     const styleOf = (p) => STYLES[p.silk % 6];
     class Game {
         constructor(seed, data, players) {
@@ -302,6 +351,7 @@
             this.fresh = [];
             this.nextId = 1;
             this.retired = [];
+            this.early = []; // early bets on big races still to come
             this.winners = []; // every Class 1 and 2 winner: season, meeting, distance, horse id, name, stable
             this.horses = [];
             for (const p of this.players)
@@ -320,14 +370,17 @@
                 horses: this.horses.map((h) => ({ ...h, hist: h.hist.map((r) => RUN.map((k) => r[k])) })),
                 retired: this.retired,
                 winners: this.winners,
+                early: this.early,
                 goings: this.goings,
+                purses: this.purses,
             };
         }
         static load(j, data) {
             const g = Object.create(Game.prototype);
             g.R = rng(j.rng);
             g.data = data;
-            for (const k of ['season', 'm', 'names', 'players', 'nextId', 'retired', 'goings']) g[k] = j[k];
+            for (const k of ['season', 'm', 'names', 'players', 'nextId', 'retired', 'goings', 'purses'])
+                g[k] = j[k];
             g.horses = j.horses.map((h) => ({
                 ...h,
                 or: h.runs ? h.or : 0, // the first games gave unraced horses a rating
@@ -337,6 +390,7 @@
                 ...(h.jump === undefined && { jump: g.R.n(), jumped: 0, jmarks: 0, falls: 0 }),
                 hist: h.hist.map((a) => Object.fromEntries(RUN.map((k, i) => [k, a[i]]))),
             }));
+            g.early = j.early || [];
             // older games kept no list, so it starts with the wins still in the horses' own records
             g.winners =
                 j.winners ||
@@ -374,7 +428,13 @@
             return { wins: 0, prize: 0, fees: 0, staked: 0, back: 0 };
         }
         newGoing() {
+            // Each season the big prizes move by up to 15% either way, one number for each race in the list
+            this.purses = this.data.raceclass.map((c) => (c < 3 ? 0.85 + this.R() * 0.3 : 1));
             this.goings = Array.from({ length: 16 }, () => [0, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4][this.R.i(11)]);
+        }
+        prize(k) {
+            const now = this.data.prizemoney[k] * (this.purses?.[k] ?? 1);
+            return this.data.raceclass[k] < 3 ? Math.round(now / 1000) * 1000 : now;
         }
         races(m = this.m) {
             return [0, 1, 2, 3, 4, 5].map((i) => {
@@ -385,13 +445,28 @@
                     // the first race of the season at each distance is for young horses
                     young: this.data.distances.indexOf(this.data.distances[k]) === k,
                     cls: +this.data.raceclass[k],
-                    prize: +this.data.prizemoney[k],
+                    prize: this.prize(k),
                     name: this.data.racenames[k],
                 };
             });
         }
+        // Three ways into a big race: the rating, a run that good at the distance this season or last, or a
+        // win at the distance this season in a race one or two classes lower
+        goodEnough(h, r) {
+            const min = CLASS_MIN[r.cls] || 0;
+            return (
+                h.or >= min ||
+                h.hist.some(
+                    (x) =>
+                        x.d === r.d &&
+                        x.fig !== null &&
+                        ((x.fig >= min && x.s >= this.season - 1) ||
+                            (x.pos === 1 && x.s === this.season && x.c > r.cls && x.c <= r.cls + 2)),
+                )
+            );
+        }
         eligible(h, r) {
-            return (!r.young || h.age <= 4) && h.or <= CLASS_MAX[r.cls] && h.or >= (CLASS_MIN[r.cls] || 0);
+            return (!r.young || h.age <= 4) && h.or <= CLASS_MAX[r.cls] && this.goodEnough(h, r);
         }
         // The horses a stable is keeping fresh, with the prize each is waiting for
         saving(p, { plan } = styleOf(p)) {
@@ -433,11 +508,12 @@
                                 publicEst(h, r.d) -
                                 condPen(h) +
                                 this.R.n(0, 2) +
-                                (h.hist.length < 4 ? 3 : 0) -
+                                (r.cls > 2 && h.hist.length < 4 ? 3 : 0) -
                                 (r.cls === 4 && h.or > 98 ? 4 : 0),
                         }))
                         .sort((a, b) => b.s - a.s)[0];
-                    if (c && (!pass || c.s > 70)) {
+                    // a big race needs a horse with a chance, or the stable stays out of it
+                    if (c && c.s > (r.cls < 3 ? (pass ? 80 : 72) : pass ? 70 : 0)) {
                         used.add(c.h);
                         out[r.i].push(c.h);
                     }
@@ -456,14 +532,15 @@
             const kept = new Map(this.players.flatMap((p) => (ai.has(p.name) ? [...this.saving(p)] : [])));
             for (const r of this.races().sort((a, b) => b.prize - a.prize))
                 while (e[r.i].length < 7) {
+                    const short = e[r.i].length < 4; // better a tired or saved horse than no race
                     const c = this.horses
                         .filter(
                             (h) =>
                                 ai.has(h.owner) &&
                                 !inn.has(h) &&
-                                (kept.get(h) || 0) <= r.prize * 2 &&
+                                (short || (kept.get(h) || 0) <= r.prize * 2) &&
                                 this.eligible(h, r) &&
-                                fatigueTotal(h) < (r.cls < 3 ? 26 : 16) &&
+                                fatigueTotal(h) < (short ? 40 : r.cls < 3 ? 26 : 16) &&
                                 e[r.i].filter((x) => x.owner === h.owner).length < 3,
                         )
                         .sort((a, b) => publicEst(b, r.d) - condPen(b) - publicEst(a, r.d) + condPen(a))[0];
@@ -473,13 +550,67 @@
                 }
             return e;
         }
-        prices(field, r) {
-            return price(
+        // The betting on a race. `open` and `book` are the chances behind the first and the latest odds.
+        market(field, r) {
+            const open = chances(
                 this.R,
                 field.map((h) => publicEst(h, r.d) - condPen(h)),
                 field.map((h) => doubt(h, r.d)),
                 field.map((h) => fallRisk(jumpEst(h), r.d)),
             );
+            const odds = quote(open);
+            return { open, book: open, first: odds, odds };
+        }
+        // A bet shortens the horse's odds by more the closer it is to the biggest bet allowed. The chances
+        // still add up to 1, so the other horses drift and the bookmaker's margin stays the same.
+        take(mk, r, i, stake) {
+            const p = mk.book[i],
+                up = (p / (1 - p)) * Math.exp((MOVE * stake) / STAKE[r.cls]),
+                q = up / (1 + up);
+            mk.book = mk.book.map((x, j) => (j === i ? q : (x * (1 - q)) / (1 - p)));
+            mk.odds = quote(mk.book, mk.over);
+        }
+        // A forecast names the first two in order. With the winner out of the way, the others share the
+        // chance of finishing second in proportion to their chances of winning.
+        forecast(mk, i, j) {
+            const p = (mk.book[i] * mk.book[j]) / (1 - mk.book[i]),
+                k = Math.min(500, Math.max(0.5, 1 / (Math.pow(p, 0.87) * 0.8) - 1));
+            const halves = Math.round(k * 2);
+            return k < 10 && halves % 2 ? [halves, 2] : [Math.round(halves / 2), 1];
+        }
+        // Early prices for the Class 1 and 2 races at the next few meetings. They allow for how often a
+        // computer stable leaves a horse out by then, which is more often for its lesser ones and for a longer
+        // wait. A player decides, so gets no such allowance.
+        earlyMarkets() {
+            const out = [];
+            for (let m = this.m + 1; m < 16 && m <= this.m + EARLY; m++)
+                for (const r of this.races(m)) if (r.cls < 3) out.push(this.earlyMarket(m, r));
+            return out.filter(Boolean);
+        }
+        earlyMarket(m, r) {
+            const l = this.horses
+                .filter((h) => h.or && this.eligible(h, r))
+                .sort((a, b) => publicEst(b, r.d) - publicEst(a, r.d))
+                .slice(0, 16);
+            if (l.length < 4) return null;
+            const human = (h) => this.players.find((p) => p.name === h.owner).human;
+            const open = chances(
+                this.R,
+                l.map((h) => publicEst(h, r.d)),
+                l.map((h) => doubt(h, r.d) * WIDE),
+                l.map((h, i) => (human(h) ? 0 : 0.36 + i * 0.022 + (m - this.m) * 0.01)),
+            );
+            const odds = quote(open, EARLYOVER);
+            return { over: EARLYOVER, m, r, ids: l.map((h) => h.id), open, book: open, first: odds, odds };
+        }
+        // An early bet is paid for now and is lost if the horse does not run
+        betEarly(player, mk, k, stake) {
+            const p = this.players.find((x) => x.name === player);
+            p.balance -= stake;
+            p.s.staked += stake;
+            p.s.bets = (p.s.bets || 0) + 1;
+            this.early.push({ player, id: mk.ids[k], m: mk.m, race: mk.r.i, stake, o: mk.odds[k] });
+            this.take(mk, mk.r, k, stake);
         }
         settle(r, field, odds, bets = []) {
             const g = this.goings[this.m],
@@ -521,6 +652,7 @@
                     fig,
                     z,
                     c: r.cls,
+                    a: h.age,
                 });
                 if (!x.fell) h.figs[r.d] = Math.max(h.figs[r.d] ?? 0, fig);
                 if (r.d >= JUMPS) {
@@ -530,21 +662,41 @@
                 if (h.hist.length > KEEP_RUNS) h.hist.shift();
                 afterRace(h, r.d);
             });
+            // early bets on this race join the others, and are already paid for
+            const due = (b) => b.m === this.m && b.race === r.i;
+            for (const b of this.early.filter(due))
+                bets.push({ ...b, kind: 'early', cost: b.stake, away: !field.some((h) => h.id === b.id) });
+            this.early = this.early.filter((b) => !due(b));
             const [pl, fr] = places(field.length);
             for (const b of bets) {
                 const p = by(b.player),
-                    i = res.findIndex((x) => x.h === b.h),
-                    o = odds[field.indexOf(b.h)],
-                    k = o[0] / o[1];
-                const cost = b.ew ? b.stake * 2 : b.stake;
-                let back = i === 0 ? b.stake * (k + 1) : 0;
-                if (b.ew && i < pl && !res[i].fell) back += b.stake * (k / fr + 1);
-                back = Math.round(back);
-                p.balance += back - cost;
-                p.s.staked += cost;
-                p.s.back += back;
-                b.back = back;
-                b.cost = cost;
+                    i = res.findIndex((x) => x.h.id === b.id),
+                    k = b.o[0] / b.o[1];
+                // a multiple is paid for at its first race, and an early bet when it was placed
+                if (b.cost === undefined) {
+                    b.cost = b.ew ? b.stake * 2 : b.stake;
+                    p.balance -= b.cost;
+                    p.s.staked += b.cost;
+                    p.s.bets = (p.s.bets || 0) + 1;
+                }
+                let back = 0;
+                if (b.kind === 'multiple') {
+                    const leg = b.legs.find((x) => x.race === r.i);
+                    leg.won = res[0].h.id === leg.id;
+                    b.lost = !leg.won;
+                    b.live = leg.won && b.legs.some((x) => x.won === undefined);
+                    if (!b.lost && !b.live) back = multiple(b.stake, b.legs);
+                } else if (b.kind === 'forecast') {
+                    if (i === 0 && res[1].h.id === b.id2 && !res[1].fell)
+                        back = Math.min(TOP, b.stake * (k + 1));
+                } else {
+                    if (i === 0) back = b.stake * (k + 1);
+                    if (b.ew && i < pl && !res[i].fell) back += b.stake * (k / fr + 1);
+                }
+                b.back = Math.round(back);
+                p.balance += b.back;
+                p.s.back += b.back;
+                if (b.back > b.cost) p.s.won = (p.s.won || 0) + 1;
             }
             return res;
         }
@@ -592,20 +744,74 @@
             const clear = links.filter((x) => !links.some((y) => y.a === x.b && y.b === x.a));
             return { runners, met, links: clear };
         }
-        aiBets(r, field, odds) {
-            const out = [];
-            for (const p of this.players) {
-                if (p.human || this.R() < 0.45 || p.balance < 1000) continue;
-                const order = field
-                    .map((h, i) => ({ h, o: odds[i][0] / odds[i][1] }))
-                    .sort((a, b) => a.o - b.o);
-                const pick = order[Math.min(order.length - 1, Math.floor(this.R() * this.R() * 8))];
-                const stake = Math.max(10, Math.round(Math.min(STAKE[r.cls], p.balance * 0.01) / 10) * 10);
-                out.push({ player: p.name, h: pick.h, stake, ew: pick.o >= 5 && field.length >= 5 });
+        // What a computer stable does when its turn to bet comes: a bet, or nothing
+        aiBet(p, r, field, mk) {
+            if (p.balance < 1000) return null;
+            const R = this.R,
+                style = bettorOf(p),
+                all = field.map((h, i) => ({ h, i, k: mk.odds[i][0] / mk.odds[i][1] }));
+            let x,
+                second,
+                size = 0.2 + 0.3 * R(); // the share of the biggest bet allowed
+            // Stable money. A stable has an idea how its own horses really are, which the form cannot show,
+            // and bets heavily when one looks better than its odds. It leaves alone one that looks worse.
+            const going = this.goings[this.m];
+            for (const y of all.filter((y) => y.h.owner === p.name)) {
+                y.edge = trueRating(y.h, r.d, going) - publicEst(y.h, r.d) + condPen(y.h) + R.n(0, HUNCH);
+                y.worth = Math.min(0.8, mk.open[y.i] * Math.exp(0.03 * y.edge)) * (y.k + 1);
             }
-            return out;
+            const tip = all.filter((y) => y.worth > 1.35 && y.k <= 16).sort((a, b) => b.worth - a.worth)[0];
+            if (tip && R() < 0.5) {
+                x = tip;
+                size = Math.min(1, 0.6 + (tip.worth - 1.35) * 0.5) * Math.min(1, 6 / x.k);
+            } else if (style === 'favourites') {
+                if (R() < 0.3) return null;
+                all.sort((a, b) => a.k - b.k);
+                x = all[R() < 0.65 ? 0 : 1];
+                if (field.length > 3 && R() < 0.15) second = all[x === all[0] ? 1 : 0];
+            } else if (style === 'own') {
+                const own = all.filter((y) => y.edge > -5 && y.k <= 16);
+                if (!own.length || R() < 0.15) return null;
+                x = own.sort((a, b) => a.k - b.k)[0];
+                if (x.k < 4) size += 0.5 * R();
+            } else if (style === 'value') {
+                const view = mk.open.map((c) => c * Math.exp(R.n(0, 0.25)));
+                const t = view.reduce((a, b) => a + b);
+                for (const y of all) y.worth = (view[y.i] / t) * (y.k + 1);
+                x = all.filter((y) => y.k <= 20).sort((a, b) => b.worth - a.worth)[0];
+                if (!x || x.worth < 1.1) return null;
+                size = Math.min(1, 0.4 + (x.worth - 1.1) * 2);
+            } else {
+                const long = all.filter((y) => y.k >= 6 && y.k <= 33);
+                if (!long.length || R() < 0.4) return null;
+                x = long[R.i(long.length)];
+                size *= 0.6;
+                if (R() < 0.2) second = all.filter((y) => y !== x).sort((a, b) => a.k - b.k)[0];
+            }
+            if (second) size *= 0.5;
+            const ew = !second && x.k >= 5 && field.length >= 5,
+                most = (p.balance * 0.02) / (ew ? 2 : 1),
+                stake = Math.max(10, Math.round(Math.min(STAKE[r.cls] * size, most) / 10) * 10);
+            const bet = { player: p.name, id: x.h.id, k: x.i, stake, ew, o: mk.odds[x.i] };
+            return second
+                ? {
+                      ...bet,
+                      kind: 'forecast',
+                      id2: second.h.id,
+                      k2: second.i,
+                      o: this.forecast(mk, x.i, second.i),
+                  }
+                : bet;
         }
         endMeeting() {
+            // a big race that could not be run gives its early bets back
+            for (const b of this.early.filter((x) => x.m === this.m)) {
+                const p = this.players.find((x) => x.name === b.player);
+                p.balance += b.stake;
+                p.s.staked -= b.stake;
+                p.s.bets--;
+            }
+            this.early = this.early.filter((x) => x.m !== this.m);
             this.horses.forEach(racePrep);
             this.m++;
             return this.m === 16;
@@ -653,12 +859,15 @@
         FENCES,
         jumping,
         profile: (p) => PROFILES[styleOf(p).plan],
+        betting: (p) => BETTORS[bettorOf(p)],
         DIST,
         FUR,
         GOING,
         SPLIT,
         FEE,
         STAKE,
+        TOP,
+        multiple,
         CLASS_MAX,
         CLASS_MIN,
         Game,

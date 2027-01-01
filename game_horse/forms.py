@@ -2,11 +2,11 @@ from django import forms
 from django.core.validators import RegexValidator
 
 DEFAULT_STABLES = [
-    "Your stable", "Hartley Down", "Marsh End", "Kestrel Lodge", "Quarry House", "Saltmere",
+    "Bet Club Racing", "Hartley Down", "Marsh End", "Kestrel Lodge", "Quarry House", "Saltmere",
 ]
 # Main colour, second colour and pattern, in the same order as the names
 DEFAULT_SILKS = [
-    ("#d02732", "#ffffff", "sash"), ("#1f4fa3", "#ffd23f", "hoops"),
+    ("#1f4fa3", "#ffd23f", "hoops"), ("#d02732", "#ffffff", "sash"),
     ("#f3f0e6", "#16824d", "star"), ("#6a2c91", "#f7b7d2", "quarters"),
     ("#f08a1d", "#1c1c1c", "stripe"), ("#18a3b0", "#ffffff", "spots"),
 ]
