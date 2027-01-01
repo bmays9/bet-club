@@ -75,6 +75,29 @@
         }).join('')}</div>`;
     };
     const price = (o) => (o[0] === o[1] ? 'Evens' : o.join('/'));
+    // which way a horse's odds have gone since betting opened
+    const ratio = (o) => o[0] / o[1];
+    const move = (k) => {
+        const was = ui.mk.first[k],
+            d = ratio(ui.mk.odds[k]) - ratio(was);
+        return d
+            ? `<small class="${d < 0 ? 'in' : 'out'}"><i role="img" aria-label="${d < 0 ? 'Shortening' : 'Drifting'}">${d < 0 ? '&#9660;' : '&#9650;'}</i> was ${price(was)}</small>`
+            : '';
+    };
+    const staked = (b) => `${gbp(b.stake)} ${b.ew ? 'each way' : 'to win'}`;
+    // every bet on the race, biggest first
+    const allBets = (l, over) =>
+        `<h2>Bets on this race</h2>${
+            l.length
+                ? `<div class="bets">${[...l]
+                      .sort((a, b) => b.cost - a.cost)
+                      .map(
+                          (b) =>
+                              `<div>${silk(b.player, 30)}<div><b>${esc(b.player)}</b><div>${staked(b)} on <b>${b.k + 1}. ${esc(b.n)}</b> at ${price(b.o)}</div>${over ? `<div class="${b.back > b.cost ? 'won' : 'mute'}">${b.back ? `Returned ${gbp(b.back)} from ${gbp(b.cost)}` : `Lost ${gbp(b.cost)}`}</div>` : ''}</div></div>`,
+                      )
+                      .join('')}</div>`
+                : '<p>Nobody has bet on this race.</p>'
+        }`;
     const kind = (d) => (d >= HR.JUMPS ? 'jumps' : 'flat');
     // what is known of a horse's jumping, shown where a jump race is being chosen or run
     const leaps = (h, d) =>
@@ -326,7 +349,7 @@
             return `<div class="w play"><div class="line sp"><div><p class="mute">Season ${g.season}, meeting ${g.m + 1} of 16. Going: ${going()}</p><h1>${esc(D.meetings[g.m])}: ${all.length > 1 ? esc(me().name) + ' to choose' : 'choose your runners'}</h1><p class="mute">Up to three in each race. A horse can run once at each meeting.</p></div><div class="line"><button class="alt" id="auto">Suggest runners</button><button class="alt" id="clear">Clear</button>${ui.turn ? '<button class="alt" id="prev">Back</button>' : ''}<button class="go" id="declare">${nxt ? 'Next: ' + esc(nxt.name) : 'Go racing'}</button></div></div>
  <div class="tabs">${rs.map((x) => `<button data-sel="${x.i}" class="${big(x) ? 'bigrace' : ''}" aria-pressed="${x.i === ui.sel}"><b>${TIME[x.i]} ${DIST[x.d]}</b>${cls(x.cls)}${big(x) ? '' : ','} ${gbp(x.prize)}${x.young ? '<br>Ages 3 and 4' : ''}<span class="pips">${[0, 1, 2].map((k) => `<i class="${E[x.i][k] ? 'on' : ''}"></i>`).join('')}</span></button>`).join('')}</div>
  <section class="ahead">${ahead()}</section>
- <div class="line sp ${big(r) ? 'bighead' : ''}"><div><h2>${esc(r.name)}</h2>${big(r) ? `<p>${cls(r.cls)} ${DIST[r.d]} ${kind(r.d)}, ${gbp(r.prize)}. ${look(g.m, r)}</p>` : ''}</div><span>${n} runner${n === 1 ? '' : 's'}, entry fees ${gbp(fee)}</span></div><p class="mute">${r.young ? 'For 3 and 4-year-olds only.' : r.cls === 4 ? `For horses rated ${HR.CLASS_MAX[4]} or lower.` : r.cls === 3 ? 'Open to every horse.' : `For horses rated ${HR.CLASS_MIN[r.cls]} or higher, or that have run to ${HR.CLASS_MIN[r.cls]} at ${DIST[r.d]} this season or last, or won a Class ${r.cls + 1} or ${r.cls + 2} race at ${DIST[r.d]} this season.`} ${big(r) ? 'Listed by rating and form at this distance.' : 'Listed with horses ready to run first.'} Dark green marks a horse's best distances so far.${soon.length ? ' A line under a distance marks a big race at the next meeting.' : ''}</p><p class="msg" id="msg" role="status"></p>
+ <div class="line sp ${big(r) ? 'bighead' : ''}"><div><h2>${esc(r.name)}</h2>${big(r) ? `<p>${cls(r.cls)} ${DIST[r.d]} ${kind(r.d)}, ${gbp(r.prize)}. ${look(g.m, r)}</p>` : ''}</div><span>${n} runner${n === 1 ? '' : 's'}, entry fees ${gbp(fee)}</span></div><p class="mute">${r.young ? 'For 3 and 4-year-olds only.' : r.cls === 4 ? `For horses rated ${HR.CLASS_MAX[4]} or lower.` : r.cls === 3 ? 'Open to every horse.' : `For horses rated ${HR.CLASS_MIN[r.cls]} or higher, or that have run to ${HR.CLASS_MIN[r.cls]} at ${DIST[r.d]} this season or last, or won a Class ${r.cls + 1} or ${r.cls + 2} race at ${DIST[r.d]} this season.`} ${big(r) ? 'Listed by rating and form at this distance.' : 'Listed with horses ready to run first.'} Dark green marks a horse's best distances so far.${soon.length ? ' A gold line under a distance marks a big race at the next meeting.' : ''}</p><p class="msg" id="msg" role="status"></p>
  <div class="list" style="margin-top:0">${l
      .map((h) => {
          const at = inR(h.id),
@@ -339,36 +362,36 @@
             const r = g.races()[ui.race],
                 f = ui.field[ui.race].map(hs),
                 [pl, fr] = places(f.length),
-                i = f
-                    .map((h, k) => k)
-                    .sort((a, b) => ui.odds[a][0] / ui.odds[a][1] - ui.odds[b][0] / ui.odds[b][1]);
+                i = f.map((h, k) => k).sort((a, b) => ratio(ui.mk.odds[a]) - ratio(ui.mk.odds[b]));
             const max = STAKE[r.cls],
-                b = ui.bets.find((x) => x.player === me().name),
-                s = ui.pick;
+                shut = ui.at >= ui.queue.length, // everyone has had their turn to bet
+                b = shut && people().length < 2 && ui.bets.find((x) => x.player === me().name),
+                s = ui.pick,
+                all = ui.bets.length;
             return `<div class="w play"><div class="line sp"><div><p class="mute">Race ${ui.race + 1} of 6, ${esc(D.meetings[g.m])}</p><h1>${TIME[ui.race]} ${esc(r.name)}</h1><p>${cls(r.cls)}, ${DIST[r.d]} ${kind(r.d)}, ${going()}. ${gbp(r.prize)} in prizes, ${gbp(r.prize * SPLIT[0])} to the winner.</p>${big(r) ? '<p class="jump"><a href="#preview">See the big race preview</a></p>' : ''}</div><button class="go" data-go="run">Start the race</button></div>
  <div class="two" style="margin-top:14px"><div class="list">${i
      .map((k) => {
          const h = f[k];
-         return `<div class="runner"><span class="cloth">${k + 1}</span>${silk(h.owner, 36)}<div><button class="nm" data-h="${h.id}">${esc(h.name)}</button><div class="mute">${human(h.owner) ? '<b>' + esc(h.owner) + '</b>' : esc(h.owner)}, age ${h.age}, ${h.or ? 'rated ' + h.or : 'not rated yet'}, form <span class="form">${form(h)}</span></div>${leaps(h, r.d)}</div>${cond(h)}<button class="odds" data-pick="${k}" aria-pressed="${s === k}">${price(ui.odds[k])}</button></div>`;
+         return `<div class="runner"><span class="cloth">${k + 1}</span>${silk(h.owner, 36)}<div><button class="nm" data-h="${h.id}">${esc(h.name)}</button><div class="mute">${human(h.owner) ? '<b>' + esc(h.owner) + '</b>' : esc(h.owner)}, age ${h.age}, ${h.or ? 'rated ' + h.or : 'not rated yet'}, form <span class="form">${form(h)}</span></div>${leaps(h, r.d)}</div>${cond(h)}<button class="odds" data-pick="${k}" aria-pressed="${s === k}" ${shut ? 'disabled' : ''}>${price(ui.mk.odds[k])}${move(k)}</button></div>`;
      })
      .join('')}</div>
- <div><aside class="slip"><h2>Bet slip</h2>${who('data-better', ui.better)}${b ? `<p style="margin-top:10px"><b>${gbp(b.stake)} ${b.ew ? 'each way' : 'to win'}</b> on ${esc(hs(b.id).name)} at ${price(ui.odds[b.k])}.</p><button class="alt" id="unbet" style="margin-top:12px">Remove bet</button>` : s == null ? `<p class="mute" style="margin-top:8px">Pick a horse's odds to bet. One bet a race, up to ${gbp(max)}.</p>` : `<p style="margin-top:8px"><b>${esc(f[s].name)}</b> at ${price(ui.odds[s])}</p><div class="seg"><button data-ew="0" aria-pressed="${!ui.ew}">Win</button><button data-ew="1" aria-pressed="${!!ui.ew}" ${pl < 2 ? 'disabled' : ''}>Each way</button></div><label for="stake">Stake</label><input id="stake" type="number" inputmode="numeric" min="10" step="10" max="${max}" value="${ui.stake || 100}"><p id="ret" style="margin:10px 0"></p><button class="go" id="bet" style="width:100%">Place bet</button><p class="msg" id="msg" role="status"></p>`}<p class="mute" style="margin-top:12px">${pl < 2 ? 'Win only with this few runners.' : `Each way pays ${pl} places at 1/${fr} of the odds.`}</p></aside>${big(r) ? `<section class="pre beside" id="preview"><h2>Big race preview</h2>${preview(g.m, r, f)}</section>` : ''}</div></div></div>`;
+ <div><aside class="slip"><h2>Bet slip</h2>${people().length > 1 && !shut ? `<p class="line" style="margin:10px 0 0">${silk(me().name, 28)}<b>${esc(me().name)} to bet</b></p>` : ''}${shut ? `<p style="margin-top:10px">${b ? `<b>${staked(b)}</b> on ${esc(hs(b.id).name)} at ${price(b.o)}.` : 'Betting is closed.'}</p>` : s == null ? `<p style="margin-top:8px">Pick a horse's odds to bet. One bet a race, up to ${gbp(max)}. You keep the odds you take, and a bet can't be changed.</p><button class="alt" id="pass" style="margin-top:12px">No bet</button>` : `<p style="margin-top:8px"><b>${esc(f[s].name)}</b> at ${price(ui.mk.odds[s])}</p><div class="seg"><button data-ew="0" aria-pressed="${!ui.ew}">Win</button><button data-ew="1" aria-pressed="${!!ui.ew}" ${pl < 2 ? 'disabled' : ''}>Each way</button></div><label for="stake">Stake</label><input id="stake" type="number" inputmode="numeric" min="10" step="10" max="${max}" value="${ui.stake || 100}"><p id="ret" style="margin:10px 0"></p><button class="go" id="bet" style="width:100%">Place bet</button><p class="msg" id="msg" role="status"></p>`}<p style="margin-top:12px"><b>${all} bet${all === 1 ? '' : 's'} placed${shut ? '' : ' so far'}.</b> ${all ? 'You can see who backed what once the race starts.' : ''}</p><p class="mute">The stables bet in a random order. Money on a horse shortens its odds (&#9660;) and the others drift (&#9650;).</p><p class="mute" style="margin-top:12px">${pl < 2 ? 'Win only with this few runners.' : `Each way pays ${pl} places at 1/${fr} of the odds.`}</p></aside>${big(r) ? `<section class="pre beside" id="preview"><h2>Big race preview</h2>${preview(g.m, r, f)}</section>` : ''}</div></div></div>`;
         },
         run() {
-            return `<div class="track"><canvas id="track"></canvas><div class="call" id="call"></div><div class="news" id="news" role="status"></div><i class="pr" id="pr"></i></div><div class="w play line sp"><div><h2>${TIME[ui.race]} ${esc(g.races()[ui.race].name)}</h2><p class="mute" id="togo" role="status"></p></div><button class="alt" id="skip">Skip to result</button></div>`;
+            return `<div class="track"><canvas id="track"></canvas><div class="call" id="call"></div><div class="news" id="news" role="status"></div><i class="pr" id="pr"></i></div><div class="w play line sp"><div><h2>${TIME[ui.race]} ${esc(g.races()[ui.race].name)}</h2><p class="mute" id="togo" role="status"></p></div><button class="alt" id="skip">Skip to result</button></div><div class="w">${allBets(ui.settled)}</div>`;
         },
         result() {
             const R = ui.res,
                 w = R[0],
                 r = g.races()[ui.race],
-                all = ui.settled;
-            return `<div class="w play"><div class="win">${silk(w.owner, 110)}<div><p class="mute">Winner, ${esc(r.name)}</p><h1>${esc(w.n)}</h1><p>${esc(w.owner)}, ${price(w.o)}, wins ${gbp(w.z)}</p></div></div><div class="line sp" style="margin:18px 0 6px"><div>${all.length ? all.map((b) => `<p>${people().length > 1 ? esc(b.player) + ': ' : ''}${esc(b.n)} ${b.back > 0 ? `returned <b>${gbp(b.back)}</b> from a ${gbp(b.cost)} bet` : `lost ${gbp(b.cost)}`}.</p>`).join('') : '<p>No bets on this race.</p>'}${R.filter(
+                ours = ui.settled.filter((b) => human(b.player));
+            return `<div class="w play"><div class="win">${silk(w.owner, 110)}<div><p class="mute">Winner, ${esc(r.name)}</p><h1>${esc(w.n)}</h1><p>${esc(w.owner)}, ${price(w.o)}, wins ${gbp(w.z)}</p></div></div><div class="line sp" style="margin:18px 0 6px"><div>${ours.length ? ours.map((b) => `<p>${people().length > 1 ? esc(b.player) + ': ' : ''}${esc(b.n)} ${b.back > 0 ? `returned <b>${gbp(b.back)}</b> from a ${gbp(b.cost)} bet` : `lost ${gbp(b.cost)}`}.</p>`).join('') : `<p>${people().length > 1 ? 'No player' : 'You'} had ${people().length > 1 ? 'a' : 'no'} bet on this race.</p>`}${R.filter(
                 (x) => x.fell,
             )
                 .map((x) => `<p class="fell"><b>${esc(x.n)}</b> fell at fence ${x.at}.</p>`)
                 .join(
                     '',
-                )}</div><button class="go" id="next">${nextRace(ui.race + 1) < 6 ? 'Next race' : 'Finish the meeting'}</button></div><div class="scroll"><table><thead><tr><th></th><th></th><th>Horse</th><th class="r">Behind</th><th class="r">Odds</th><th class="r">Rating earned</th><th class="r">Prize</th></tr></thead><tbody>${R.map((x, i) => `<tr><td><b>${x.fell ? 'F' : i + 1}</b></td><td>${silk(x.owner, 30)}</td><td><button class="nm" data-h="${x.id}">${esc(x.n)}</button><div class="mute">${esc(x.owner)}${x.note ? ', ' + x.note.toLowerCase() : ''}</div></td><td class="r">${i ? x.by : ''}</td><td class="r">${price(x.o)}</td><td class="r">${x.fig ?? ''}</td><td class="r"><b>${x.z ? gbp(x.z) : ''}</b></td></tr>`).join('')}</tbody></table></div></div>`;
+                )}</div><button class="go" id="next">${nextRace(ui.race + 1) < 6 ? 'Next race' : 'Finish the meeting'}</button></div><div class="scroll"><table><thead><tr><th></th><th></th><th>Horse</th><th class="r">Behind</th><th class="r">Odds</th><th class="r">Rating earned</th><th class="r">Prize</th></tr></thead><tbody>${R.map((x, i) => `<tr><td><b>${x.fell ? 'F' : i + 1}</b></td><td>${silk(x.owner, 30)}</td><td><button class="nm" data-h="${x.id}">${esc(x.n)}</button><div class="mute">${esc(x.owner)}${x.note ? ', ' + x.note.toLowerCase() : ''}</div></td><td class="r">${i ? x.by : ''}</td><td class="r">${price(x.o)}</td><td class="r">${x.fig ?? ''}</td><td class="r"><b>${x.z ? gbp(x.z) : ''}</b></td></tr>`).join('')}</tbody></table></div><div style="margin-top:26px">${allBets(ui.settled, true)}</div></div>`;
         },
         stable() {
             // people first, then the computer stables. Only what racing has shown is on this page
@@ -376,7 +399,7 @@
                 p = by(ui.own) || me(),
                 yours = p.human && people().length < 2,
                 [style, about] = HR.profile(p);
-            return `<div class="w play"><h1>${yours ? 'Your stable' : esc(p.name)}</h1>${all.length < 2 ? '' : `<div class="who">${all.map((x) => `<button data-own="${esc(x.name)}" aria-pressed="${x === p}">${silk(x.name, 28)}${esc(x.name)}</button>`).join('')}</div>`}${p.human ? '' : `<p><b>${style} stable.</b> ${about}</p>`}<div class="stat"><span><b>${p.s.wins}</b>wins this season</span><span><b>${gbp(net(p))}</b>season profit</span><span><b>${g.horses.filter((h) => h.owner === p.name).reduce((a, h) => a + h.big, 0)}</b>Class 1 wins by these horses</span></div><p class="mute">Numbers are the best rating a horse has earned at each distance. Dark green marks where it does its best work.</p><div class="list">${g.horses
+            return `<div class="w play"><h1>${yours ? 'Your stable' : esc(p.name)}</h1>${all.length < 2 ? '' : `<div class="who">${all.map((x) => `<button data-own="${esc(x.name)}" aria-pressed="${x === p}">${silk(x.name, 28)}${esc(x.name)}</button>`).join('')}</div>`}${p.human ? '' : `<p><b>${style} stable.</b> ${about}</p><p><b>Betting.</b> ${HR.betting(p)}</p>`}<div class="stat"><span><b>${p.s.wins}</b>wins this season</span><span><b>${gbp(net(p))}</b>season profit</span><span><b>${g.horses.filter((h) => h.owner === p.name).reduce((a, h) => a + h.big, 0)}</b>Class 1 wins by these horses</span></div><p class="mute">Numbers are the best rating a horse has earned at each distance. Dark green marks where it does its best work.</p><div class="list">${g.horses
                 .filter((h) => h.owner === p.name)
                 .sort((a, b) => b.or - a.or)
                 .map(
@@ -418,13 +441,36 @@
     /* ---------- play ---------- */
     function setup() {
         const f = ui.field[ui.race].map(hs);
-        ui.odds = g.prices(f, g.races()[ui.race]);
+        ui.mk = g.market(f, g.races()[ui.race]);
         ui.bets = [];
         ui.pick = null;
-        ui.better = 0;
+        // everyone bets in a random order, seeing the odds as they stand when their turn comes
+        ui.queue = g.R.shuffle(g.players.map((p) => p.name));
+        ui.at = 0;
         ui.ew = false;
         ui.res = null;
         ui.settled = [];
+        betting();
+    }
+    function addBet(b) {
+        ui.bets.push(b);
+        g.take(ui.mk, g.races()[ui.race], b.k, b.stake);
+    }
+    // The computer stables bet until it is a player's turn, or to the end once the race is started
+    function betting(toEnd) {
+        const r = g.races()[ui.race],
+            f = ui.field[ui.race].map(hs);
+        for (; ui.at < ui.queue.length; ui.at++) {
+            const p = by(ui.queue[ui.at]);
+            if (p.human) {
+                if (toEnd) continue;
+                ui.better = people().indexOf(p);
+                return;
+            }
+            const b = g.aiBet(p, r, f, ui.mk);
+            if (b) addBet({ player: p.name, id: b.h.id, k: b.i, stake: b.stake, ew: b.ew, o: b.o });
+        }
+        ui.better = 0;
     }
     // A race needs two runners. Only a game with no computer stables can fall short.
     const nextRace = (i) => {
@@ -462,8 +508,8 @@
     function settle() {
         const r = g.races()[ui.race],
             f = ui.field[ui.race].map(hs),
-            bets = ui.bets.map((b) => ({ player: b.player, h: hs(b.id), stake: b.stake, ew: b.ew }));
-        const res = g.settle(r, f, ui.odds, [...g.aiBets(r, f, ui.odds), ...bets]);
+            bets = ui.bets.map((b) => ({ ...b, h: hs(b.id) }));
+        const res = g.settle(r, f, ui.mk.odds, bets);
         ui.res = res.map((x, i) => ({
             id: x.h.id,
             n: x.h.name,
@@ -472,13 +518,13 @@
             at: x.at,
             fell: x.fell,
             k: f.indexOf(x.h),
-            o: ui.odds[f.indexOf(x.h)],
+            o: ui.mk.odds[f.indexOf(x.h)],
             note: x.note,
             z: x.fell ? 0 : Math.round(r.prize * (SPLIT[i] || 0)),
             fig: x.h.hist.at(-1).fig,
             by: x.fell ? '' : i ? gap(res[0].v - x.v) : '',
         }));
-        ui.settled = bets.map((b) => ({ player: b.player, n: b.h.name, back: b.back, cost: b.cost }));
+        ui.settled = bets.map(({ h, ...b }) => ({ ...b, n: h.name }));
     }
     let raf = 0;
     function run() {
@@ -619,6 +665,9 @@
     }
     function finishMeeting() {
         ui.field = null;
+        ui.mk = null;
+        ui.bets = [];
+        ui.settled = [];
         ui.res = null;
         ui.ent = {};
         ui.sel = 0;
@@ -658,8 +707,7 @@
         const i = $('stake');
         if (!i) return;
         const s = +i.value || 0,
-            o = ui.odds[ui.pick],
-            k = o[0] / o[1],
+            k = ratio(ui.mk.odds[ui.pick]),
             [, fr] = places(ui.field[ui.race].length);
         $('ret').innerHTML = ui.ew
             ? `Costs ${gbp(s * 2)}. Returns <b>${gbp(s * (k + 1) + s * (k / fr + 1))}</b> if it wins, ${gbp(s * (k / fr + 1))} if placed.`
@@ -690,17 +738,21 @@
         if (!(s >= 10 && s <= m)) return `Stake between £10 and ${gbp(m)}.`;
         if (s * (ui.ew ? 2 : 1) > me().balance) return 'Not enough in the bank.';
         ui.stake = s;
-        ui.bets.push({
+        addBet({
             player: me().name,
             id: ui.field[ui.race][ui.pick],
             k: ui.pick,
             stake: s,
             ew: !!ui.ew,
+            o: ui.mk.odds[ui.pick],
         });
+        pass();
+    };
+    const pass = () => {
         ui.pick = null;
         ui.ew = false;
-        const next = people().findIndex((p) => !ui.bets.some((b) => b.player === p.name));
-        if (next >= 0) ui.better = next;
+        ui.at++;
+        betting();
     };
     // Buttons by id. One that returns text shows it as the message on the redrawn screen.
     const ACT = {
@@ -718,9 +770,7 @@
             ui.ent[me().name] = EMPTY();
         },
         bet: placeBet,
-        unbet() {
-            ui.bets = ui.bets.filter((b) => b.player !== me().name);
-        },
+        pass,
     };
     const STEP = {
         declare,
@@ -749,6 +799,7 @@
             return show();
         }
         if (d.go === 'run') {
+            betting(true);
             ui.purse = people()[ui.turn].balance;
             settle();
             return go('run');
@@ -766,11 +817,7 @@
                 ui.tab = 'stable';
                 return show();
             }
-        } else if (d.better) {
-            ui.better = +d.better;
-            ui.pick = null;
         } else if (d.pick) {
-            if (ui.bets.some((x) => x.player === me().name)) return;
             if ($('stake')) ui.stake = +$('stake').value;
             ui.pick = +d.pick;
         } else if (d.ew) {
