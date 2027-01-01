@@ -34,14 +34,20 @@
       <div class="bc-wrap">
         <a class="bc-logo" href="{% url 'index' %}" aria-label="BetClub home">{% include "ui/logo.html" %}</a>
         {% with page=request.resolver_match.url_name %}
-        <nav class="bc-nav" aria-label="Games">
+        <nav class="bc-nav" aria-label="Main menu">
           <a href="{% url 'index' %}" {% if page == 'index' or page == 'home' or page == 'bank_money' %}aria-current="page"{% endif %}>Home</a>
           <a href="{% url 'scores' %}" {% if '/scores/' in request.path %}aria-current="page"{% endif %}>Score Predict</a>
           <a href="{% url 'lms_dashboard' %}" {% if '/lms/' in request.path %}aria-current="page"{% endif %}>Last Man Standing</a>
           <a href="{% url 'season_overall' %}" {% if '/season/' in request.path %}aria-current="page"{% endif %}>Season</a>
           <a href="{% url 'fantasy' %}" {% if '/fantasy/' in request.path %}aria-current="page"{% endif %}>Fantasy</a>
           <a href="{% url 'golf-events' %}" {% if '/golf/' in request.path %}aria-current="page"{% endif %}>Golf</a>
-          <a href="{% url 'horse_games' %}" {% if '/horses/' in request.path or page == 'horse' %}aria-current="page"{% endif %}>Horses</a>
+          {# Games for one person, apart from the group's betting games #}
+          <div class="bc-more">
+            <button class="dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" {% if '/horses/' in request.path or page == 'horse' %}aria-current="true"{% endif %}>Games</button>
+            <div class="dropdown-menu">
+              <a class="dropdown-item" href="{% url 'horse_games' %}">Horse racing</a>
+            </div>
+          </div>
         </nav>
         <div class="bc-tools">
           {% if user.is_authenticated %}

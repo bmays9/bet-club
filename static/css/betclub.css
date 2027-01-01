@@ -308,7 +308,7 @@ main { flex: 1 0 auto; }
 
 .bc-nav { display: flex; flex: 1 1 auto; gap: 22px; overflow-x: auto; scrollbar-width: none; }
 .bc-nav::-webkit-scrollbar { display: none; }
-.bc-nav a {
+.bc-nav > a, .bc-more > button {
     flex: none;
     display: flex;
     align-items: center;
@@ -317,8 +317,10 @@ main { flex: 1 0 auto; }
     font-weight: 500;
     color: var(--c-hero-mute);
 }
-.bc-nav a:hover { color: #fff; text-decoration: none; }
-.bc-nav a[aria-current] { color: #fff; font-weight: 700; box-shadow: inset 0 -3px var(--c-act); }
+.bc-nav > a:hover, .bc-more > button:hover { color: #fff; text-decoration: none; }
+.bc-more { flex: none; padding-left: 22px; background: linear-gradient(var(--c-hero-line), var(--c-hero-line)) left center / 1px 20px no-repeat; }
+.bc-more > button { padding: 0; border: 0; background: none; }
+.bc-nav > a[aria-current], .bc-more > button[aria-current] { color: #fff; font-weight: 700; box-shadow: inset 0 -3px var(--c-act); }
 
 .bc-tools { display: flex; align-items: center; gap: 12px; margin-left: auto; }
 .bc-group {
