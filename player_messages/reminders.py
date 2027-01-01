@@ -22,6 +22,7 @@ from bank.models import RealMoneyPayment
 from fpl.models import FplLeague, FplTeam
 from golf.models import DraftSlot, GolfGame, GolfPot
 from lms.models import LMSGame, LMSPick, LMSRound
+from lms.services.pick_resolution import last_pick_time
 from score_predict.models import GameInstance, GameTemplate
 from season.models import DraftSlotSeason, Game
 
@@ -148,7 +149,7 @@ def _lms(user, groups, now):
         if not round_obj or (entry and not entry.alive):
             continue
         first, last = kick_offs[round_obj.id]
-        first, last = first or round_obj.start_date, last or round_obj.end_date
+        first, last = first or round_obj.start_date, last_pick_time(round_obj, last)
         league, number = game.get_league_display(), round_obj.round_number
         group = groups[game.group_id]
         page = reverse("lms_game_detail", args=[game.id])

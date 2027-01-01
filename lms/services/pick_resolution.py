@@ -1,4 +1,5 @@
 # lms/services/pick_resolution.py
+from django.db.models import Max, Min
 from django.utils import timezone
 from lms.models import LMSPick, LMSEntry
 from player_messages import news
@@ -19,14 +20,8 @@ def assign_missing_picks(game, round_obj):
     if game.no_pick_rule == "elimination":
         return
 
-    # Determine deadline
-    if game.deadline_mode == "first_game":
-        first_fixture = round_obj.fixtures.order_by("date").first()
-        if not first_fixture or timezone.now() < first_fixture.date:
-            return  # Deadline not passed yet
-    else:
-        if timezone.now() < round_obj.end_date:
-            return  # Extended deadline not passed
+    if not round_deadline_passed(round_obj):
+        return
 
     # Auto-pick teams in priority order
     # auto_pick_team is the primary one for missing picks
@@ -146,12 +141,19 @@ def handle_unresolved_postponed_picks(game, round_obj):
             break
 
 
+def last_pick_time(round_obj, last_kick_off):
+    """
+    When picks close with the extended deadline: the last kick-off. A match put
+    back beyond the end of the round doesn't hold the round open.
+    """
+    return min(last_kick_off or round_obj.end_date, round_obj.end_date)
+
+
 def round_deadline_passed(round_obj):
     """Returns True if the pick deadline for this round has passed."""
-    game = round_obj.game
-
-    if game.deadline_mode == "first_game":
-        first_fixture = round_obj.fixtures.order_by("date").first()
-        return bool(first_fixture and timezone.now() >= first_fixture.date)
+    kick_offs = round_obj.fixtures.aggregate(first=Min("date"), last=Max("date"))
+    if round_obj.game.deadline_mode == "first_game":
+        deadline = kick_offs["first"]
     else:
-        return round_obj.end_date and timezone.now() >= round_obj.end_date
+        deadline = last_pick_time(round_obj, kick_offs["last"])
+    return bool(deadline and timezone.now() >= deadline)

@@ -120,6 +120,69 @@ class MessageTests(TestCase):
         self.client.post(pick, {"team_name": "Home 2"})
         self.assertEqual(LMSEntry.objects.count(), 1)
 
+    def pick(self, game, round_obj, user, fixture):
+        return LMSPick.objects.create(
+            entry=LMSEntry.objects.get(game=game, user=user), round=round_obj,
+            fixture=fixture, team_name=fixture.home_team)
+
+    def test_lms_extended_round_waits_for_everyone_to_pick(self):
+        for rule in ("random_team", "elimination"):
+            with self.subTest(rule=rule):
+                Fixture.objects.all().delete()
+                LMSGame.objects.all().delete()
+                game, round_obj, fixtures = self.lms(
+                    hours=-3, players=[self.ann, self.bob], number=2,
+                    deadline_mode="extended", no_pick_rule=rule)
+                LMSRound.objects.update(auto_pick_team="Away 2")
+                self.pick(game, round_obj, self.ann, fixtures[0])
+                self.finish(fixtures[0], 2, 0)
+                self.update_lms()
+                round_obj.refresh_from_db()
+                self.assertFalse(round_obj.completed)
+                self.assertEqual(LMSPick.objects.count(), 1)
+
+                # The last match kicks off, before the round's end date
+                Fixture.objects.filter(pk=fixtures[2].pk).update(
+                    date=self.now - timedelta(minutes=5))
+                self.update_lms()
+                bob = LMSEntry.objects.get(user=self.bob)
+                if rule == "random_team":
+                    self.assertEqual(bob.picks.get().team_name, "Away 2")
+                else:
+                    self.assertFalse(bob.alive)
+
+    def test_lms_picks_are_shown_after_the_deadline(self):
+        game, round_obj, fixtures = self.lms(
+            players=self.users, number=2, no_pick_rule="random_team")
+        self.pick(game, round_obj, self.bob, fixtures[1])
+        detail = reverse("lms_game_detail", args=[game.id])
+        page = self.client.get(detail)
+        self.assertNotContains(page, "Home 1")
+        self.assertNotContains(page, "Missed Deadline")
+
+        Fixture.objects.filter(pk=fixtures[0].pk).update(date=self.now - timedelta(minutes=5))
+        page = self.client.get(detail)
+        self.assertContains(page, "Home 1")
+        # ann and cat, in the player list and the table, and ann's own notice
+        self.assertContains(page, "Missed Deadline", count=5)
+        self.assertContains(self.client.get(reverse("lms_dashboard")), "Missed Deadline")
+
+        LMSRound.objects.update(start_date=self.now - timedelta(minutes=5), auto_pick_team="Away 2")
+        self.update_lms()
+        page = self.client.get(detail)
+        self.assertNotContains(page, "Missed Deadline")
+        self.assertContains(page, "Away 2")
+
+    def test_lms_extended_picks_stay_hidden_until_everyone_has_picked(self):
+        # Round 1 has started, so nobody new can join
+        game, round_obj, fixtures = self.lms(
+            hours=-1, players=[self.ann, self.bob], deadline_mode="extended")
+        self.pick(game, round_obj, self.bob, fixtures[1])
+        detail = reverse("lms_game_detail", args=[game.id])
+        self.assertNotContains(self.client.get(detail), "Home 1")
+        self.pick(game, round_obj, self.ann, fixtures[2])
+        self.assertContains(self.client.get(detail), "Home 1")
+
     def test_lms_reminder_follows_the_deadline(self):
         game, _, fixtures = self.lms(hours=-1, players=[self.ann], number=2)
         self.assertEqual(self.kinds(self.ann), [])

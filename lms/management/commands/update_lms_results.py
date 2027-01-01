@@ -12,7 +12,7 @@ from django.utils.timezone import make_aware
 from bank.services import apply_batch
 from lms.models import LMSPick, LMSRound, LMSEntry, LMSGame
 from lms.services.pick_resolution import (
-    assign_missing_picks, handle_unresolved_postponed_picks
+    assign_missing_picks, handle_unresolved_postponed_picks, round_deadline_passed
 )
 from lms.utils import get_auto_pick_teams_for_round
 from player_messages import news
@@ -55,12 +55,7 @@ class Command(BaseCommand):
                 self.stdout.write(f"  Skipping (starts {round_obj.start_date})")
                 continue
 
-            first_fixture = round_obj.fixtures.order_by("date").first()
-
-            if game.deadline_mode == "first_game":
-                deadline_passed = bool(first_fixture and now_ts >= first_fixture.date)
-            else:
-                deadline_passed = now_ts >= round_obj.end_date
+            deadline_passed = round_deadline_passed(round_obj)
 
             # 2. Assign missing picks after deadline -- ONLY if some alive
             #    entry genuinely has no pick in this round.
@@ -131,9 +126,13 @@ class Command(BaseCommand):
                     entry.save(update_fields=["alive", "eliminated_round"])
                     news.lms_out(game, round_obj, entry.user, lost)
 
-            # 6. Complete round if no pending picks remain
+            # 6. Complete round if no pending picks remain, and nobody still in
+            #    can yet make one: they must not go through without a pick
             all_resolved = not round_obj.picks.filter(result="PENDING").exists()
-            if all_resolved:
+            still_to_pick = not deadline_passed and (
+                game.entries.filter(alive=True).exclude(picks__round=round_obj).exists()
+            )
+            if all_resolved and not still_to_pick:
                 round_obj.completed = True
                 round_obj.save(update_fields=["completed"])
                 self.stdout.write(f"  Round {round_obj.round_number} completed.")

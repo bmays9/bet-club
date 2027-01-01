@@ -2,7 +2,7 @@ from django.shortcuts import render, get_object_or_404, redirect
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.db.models import Count, Max, Min
+from django.db.models import Count, Min
 from django.utils import timezone
 from django.utils.timezone import now
 from datetime import timedelta, date as date_type
@@ -10,6 +10,7 @@ from decimal import Decimal
 from .models import LMSGame, LMSRound, LMSEntry, LMSPick
 from .forms import LMSPickForm, CreateLMSGameForm
 from groups.models import UserGroup
+from lms.services.pick_resolution import round_deadline_passed
 from lms.utils import get_auto_pick_teams_for_round
 from score_predict.models import Fixture
 from collections import defaultdict
@@ -33,13 +34,10 @@ def why_closed(game, round_obj, entry):
         return "This game is over."
     if entry is None and round_obj.round_number > 1:
         return "Entries closed when round 1 started."
-    kick_offs = round_obj.fixtures.aggregate(first=Min("date"), last=Max("date"))
-    first = kick_offs["first"] or round_obj.start_date
-    last = kick_offs["last"] or round_obj.end_date
     if entry is None:
+        first = round_obj.fixtures.aggregate(first=Min("date"))["first"] or round_obj.start_date
         return "Entries closed when round 1 started." if timezone.now() >= first else ""
-    extended = game.deadline_mode == LMSGame.DEADLINE_EXTENDED
-    if round_obj.completed or timezone.now() >= (last if extended else first):
+    if round_obj.completed or round_deadline_passed(round_obj):
         return "The round is closed -- no more picks allowed."
     return ""
 
@@ -219,20 +217,17 @@ def lms_game_detail(request, game_id):
             key=lambda e: (e.eliminated_round is None, e.eliminated_round or 0)
         )
 
-    # Show current round picks only after deadline
-    show_current_picks = False
-    if round_obj:
-        active_entries = entries.filter(alive=True)
-        if round_obj.round_number == 1:
-            first_fixture = round_obj.fixtures.order_by("date").first()
-            if first_fixture and timezone.now() >= first_fixture.date:
-                show_current_picks = True
-        else:
-            picks_made = LMSPick.objects.filter(
-                round=round_obj, entry__in=active_entries
-            ).count()
-            if picks_made == active_entries.count() and active_entries.count() > 0:
-                show_current_picks = True
+    # This round's picks are shown once nobody can pick any more: the deadline
+    # has passed, or everyone still in has picked and nobody new can join
+    deadline_passed = bool(round_obj) and (
+        round_obj.completed or round_deadline_passed(round_obj)
+    )
+    show_current_picks = deadline_passed
+    if round_obj and not deadline_passed and why_closed(game, round_obj, None):
+        standing = entries.filter(alive=True)
+        show_current_picks = (
+            standing.exists() and not standing.exclude(picks__round=round_obj).exists()
+        )
 
     other_games = LMSGame.objects.filter(
         group=game.group, active=True
@@ -255,6 +250,7 @@ def lms_game_detail(request, game_id):
         "winner_last_pick": winner_last_pick,
         "entries_for_results": entries_for_results,
         "show_current_picks": show_current_picks,
+        "deadline_passed": deadline_passed,
         "now": timezone.now(),
     })
 
