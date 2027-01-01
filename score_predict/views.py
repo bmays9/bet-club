@@ -7,7 +7,7 @@ from django.db import transaction
 from django.db.models import Prefetch, Count, Q, Sum, Max
 from django.shortcuts import get_object_or_404, render
 from .models import GameTemplate, GameInstance, Prediction, Fixture, GameEntry
-from player_messages.models import PlayerMessage
+from player_messages import news
 from collections import defaultdict, OrderedDict
 from groups.models import UserGroup
 from django.utils import timezone
@@ -15,7 +15,6 @@ from django.utils.timezone import now, get_current_timezone
 from decimal import Decimal
 import json
 from datetime import date, datetime
-from player_messages.utils import create_message
 
 
 LEAGUE_ORDER = {
@@ -188,14 +187,7 @@ def submit_predictions(request):
 
         if not game_instance.players.filter(id=user.id).exists():
             game_instance.players.add(user)
-            create_message(
-                code="SP-ENT",
-                context={"User": user},
-                group=group,
-                receiver=user,
-                actor=user,
-                link="scores",
-            )
+            news.scores_entered(game_instance, user)
 
         return JsonResponse({"status": "success", "game_instance_id": game_instance.id})
 

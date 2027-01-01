@@ -207,6 +207,30 @@ main { flex: 1 0 auto; }
 .bc-call:not(.bc-calm) .btn-outline-danger { --bs-btn-bg: transparent; --bs-btn-color: #12151c; }
 .bc-call.bc-calm { background: var(--c-soft); color: var(--c-ink); }
 
+/* What is waiting for the player, under the menu on every page */
+.bc-remind { background: var(--c-act); color: var(--c-on-act); }
+.bc-remind-row + .bc-remind-row { border-top: 1px solid rgba(18, 21, 28, 0.25); }
+.bc-remind-row { display: flex; align-items: center; gap: 6px 14px; padding-block: 10px; }
+.bc-remind-row > svg { flex: none; }
+.bc-remind-row p { flex: 1 1 0; min-width: 0; margin: 0; line-height: 1.35; }
+.bc-remind-row p span { font-size: 0.875rem; }
+.bc-remind-row p span::before { content: "\00b7"; margin-right: 0.35em; }
+.bc-remind-row > div { flex: none; display: flex; align-items: center; gap: 6px; }
+.bc-remind form { margin: 0; }
+.bc-remind form button { min-height: 44px; padding: 0 10px; border: 0; background: none; color: inherit; font-size: 0.875rem; font-weight: 600; text-decoration: underline; }
+.bc-remind .btn { --bs-btn-bg: #12151c; --bs-btn-color: #fff; --bs-btn-border-color: #12151c;
+    --bs-btn-hover-bg: #2b3040; --bs-btn-hover-color: #fff; --bs-btn-hover-border-color: #2b3040;
+    --bs-btn-active-bg: #2b3040; --bs-btn-active-color: #fff; min-width: 7.5rem; min-height: 44px; }
+.bc-remind details { margin: 0; border-top: 1px solid rgba(18, 21, 28, 0.25); }
+.bc-remind summary { padding-block: 12px; font-size: 0.875rem; font-weight: 700; }
+.bc-remind details .bc-remind-row { border-top: 1px solid rgba(18, 21, 28, 0.25); }
+.bc-remind :focus-visible { outline-color: #12151c; }
+
+/* Only games to join: nobody is waiting, so it is quieter */
+.bc-remind-calm { background: var(--c-you); color: var(--c-ink); border-bottom: 1px solid var(--c-line); }
+.bc-remind-calm details, .bc-remind-calm details .bc-remind-row { border-color: var(--c-line); }
+.bc-remind-calm :focus-visible { outline-color: var(--c-link); }
+
 /* Rows split by thin lines */
 .bc-rows { border-top: 1px solid var(--c-line); }
 .bc-rows > * {
@@ -731,6 +755,9 @@ details > summary { cursor: pointer; }
 /* One continuous list: the second half needs no heading of its own */
 .payout-columns .table + .table thead { display: none; }
 
+.home-news a { color: inherit; }
+.news-older > summary { padding-block: 12px; font-size: 0.875rem; font-weight: 700; color: var(--c-link); }
+
 /* Golf pots under the balances: set apart, not one of the players */
 .golf-pots > tr > * { --bs-table-bg: var(--c-soft); }
 
@@ -1072,9 +1099,9 @@ a.season-player:hover, a.ladder-chip:hover { color: inherit; }
     .bc-home > .bc-stack { display: contents; }
     .bc-home .home-turns { order: 1; }
     .bc-home .home-balances { order: 2; }
-    .bc-home .home-payouts { order: 3; }
-    .bc-home .home-pnl { order: 4; }
-    .bc-home .home-news { order: 5; }
+    .bc-home .home-news { order: 3; }
+    .bc-home .home-payouts { order: 4; }
+    .bc-home .home-pnl { order: 5; }
 }
 
 @media (max-width: 767.98px) {
@@ -1099,6 +1126,10 @@ a.season-player:hover, a.ladder-chip:hover { color: inherit; }
     .bc-panel { padding: 20px 16px; }
     .bc-call { padding: 18px 16px; }
     .bc-call .btn { flex: 1 1 auto; }
+    /* The buttons go under the words, in line with them */
+    .bc-remind-row { flex-wrap: wrap; align-items: flex-start; }
+    .bc-remind-row p { flex-basis: calc(100% - 38px); }
+    .bc-remind-row > div { width: 100%; flex-direction: row-reverse; justify-content: flex-end; padding-left: 38px; }
 
     .bc-stats { gap: 0; }
     .bc-stats > div { flex: 1 1 100%; display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--c-line); }

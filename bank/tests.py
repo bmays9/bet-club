@@ -178,7 +178,6 @@ class HomeTopTests(TestCase):
         self.client.force_login(self.users[1])
         response = self.client.get(reverse("index"), {"group": self.group.id})
         self.assertContains(response, "You are 2nd, £6.00 behind ann")
-        self.assertEqual(
-            [(t["title"], t["waiting"]) for t in response.context["turns"]],
-            [("Score Predict", True)],
-        )
+        # In the banner, and not a second time in the page
+        self.assertContains(response, "1 match to predict", 1)
+        self.assertEqual(response.context["games_on"], [])

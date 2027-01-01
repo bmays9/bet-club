@@ -12,7 +12,7 @@ from groups.models import UserGroup
 from lms.utils import get_auto_pick_teams_for_round
 from score_predict.models import Fixture
 from collections import defaultdict
-from player_messages.utils import create_message
+from player_messages import news
 
 
 def get_season_year(dt):
@@ -68,15 +68,7 @@ def lms_pick(request, game_id, round_id):
                     entry=entry, round=round_obj,
                     fixture=fixture, team_name=team_name
                 )
-                code = "LM-ENT" if round_obj.round_number == 1 else "LM-PCK"
-                create_message(
-                    code=code,
-                    context={"User": request.user, "league": game.get_league_display(),
-                             "round": round_obj.round_number},
-                    receiver=request.user, actor=request.user,
-                    group=game.group,
-                    link=f"lms_game_detail:{game.id}",
-                )
+                news.lms_picked(game, round_obj, request.user)
                 messages.success(request, f"You picked {team_name}!")
                 return redirect("lms_game_detail", game_id=game.id)
 
@@ -254,12 +246,6 @@ def create_game(request):
             game = form.save(commit=False)
             game.save()
 
-            create_message(
-                code="LM-NEW",
-                context={"User": request.user, "league": game.get_league_display()},
-                group=game.group,
-            )
-
             today = now().date()
             created_round = None
 
@@ -301,6 +287,8 @@ def create_game(request):
                         created_round.auto_pick_team3 = auto_picks[2] if len(auto_picks) > 2 else None
                         created_round.save()
                     break
+
+            news.lms_created(game, request.user, created_round)
 
             if not created_round:
                 messages.warning(

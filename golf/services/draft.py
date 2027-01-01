@@ -10,6 +10,8 @@ from golf.models import (
     UserOrder, GolfGameResult, EventEntry,
 )
 
+from player_messages import news
+
 SLOT_DURATION_MINUTES = 60
 
 
@@ -126,6 +128,7 @@ def generate_draft_slots(game, start_from=None):
         ))
 
     created = DraftSlot.objects.bulk_create(slots)
+    news.golf_draft_started(game)
     print(f"[draft] created {len(created)} slots")
 
     # Verify slot 1 has times
@@ -259,7 +262,9 @@ def process_expired_slots(game):
     for slot in expired:
         golfer = get_best_available_for_player(game, slot.game_entry)
         if golfer:
-            submit_pick(game, slot.game_entry, golfer, slot, auto=True)
+            pick, _ = submit_pick(game, slot.game_entry, golfer, slot, auto=True)
+            if pick:
+                news.golf_golfer_given(game, slot.game_entry.user, golfer)
         else:
             slot.completed = True
             slot.auto_assigned = True
@@ -288,3 +293,16 @@ def maybe_start_draft(game):
 def draft_is_complete(game):
     """Returns True if all slots are completed."""
     return not DraftSlot.objects.filter(game=game, completed=False).exists()
+
+
+def finish_draft(game):
+    """Start the game once every pick is made. Returns True if this call did it."""
+    if not draft_is_complete(game):
+        return False
+    started = GolfGame.objects.filter(
+        pk=game.pk, status=GolfGame.Status.DRAFTING
+    ).update(status=GolfGame.Status.ACTIVE)
+    game.status = GolfGame.Status.ACTIVE
+    if started:
+        news.golf_draft_finished(game)
+    return bool(started)

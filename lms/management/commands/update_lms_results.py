@@ -15,7 +15,7 @@ from lms.services.pick_resolution import (
     assign_missing_picks, handle_unresolved_postponed_picks
 )
 from lms.utils import get_auto_pick_teams_for_round
-from player_messages.utils import create_message
+from player_messages import news
 from score_predict.models import Fixture
 from updater.models import LeagueUpdateTracker
 
@@ -121,28 +121,15 @@ class Command(BaseCommand):
                             0 if round_obj.round_number == 1 else round_obj.round_number
                         )
                         entry.save(update_fields=["alive", "eliminated_round"])
-                        create_message(
-                            code="LM-UKO",
-                            context={"User": entry.user, "league": game.get_league_display()},
-                            group=game.group,
-                            receiver=entry.user,
-                            actor=entry.user,
-                            link=f"lms_game_detail:{game.id}",
-                        )
+                        news.lms_out(game, round_obj, entry.user, None)
                     continue
 
-                if picks.filter(result__in=["LOSE", "DRAW"]).exists():
+                lost = picks.filter(result__in=["LOSE", "DRAW"]).first()
+                if lost:
                     entry.alive = False
                     entry.eliminated_round = round_obj.round_number
                     entry.save(update_fields=["alive", "eliminated_round"])
-                    create_message(
-                        code="LM-UKO",
-                        context={"User": entry.user, "league": game.get_league_display()},
-                        group=game.group,
-                        receiver=entry.user,
-                        actor=entry.user,
-                        link=f"lms_game_detail:{game.id}",
-                    )
+                    news.lms_out(game, round_obj, entry.user, lost)
 
             # 6. Complete round if no pending picks remain
             all_resolved = not round_obj.picks.filter(result="PENDING").exists()
@@ -205,18 +192,7 @@ class Command(BaseCommand):
 
                 self.stdout.write(f"  Winner: {winner_entry.user}")
 
-                create_message(
-                    code="LM-WIN",
-                    context={
-                        "User": winner_entry.user,
-                        "league": game.get_league_display(),
-                        "prize": prize_pool,
-                    },
-                    group=game.group,
-                    actor=winner_entry.user,
-                    receiver=winner_entry.user,
-                    link=f"lms_game_detail:{game.id}",
-                )
+                news.lms_won(game, winner_entry.user, prize_pool)
 
             elif alive_count == 0:
                 claimed = LMSGame.objects.filter(pk=game.pk, active=True).update(active=False)
@@ -225,12 +201,7 @@ class Command(BaseCommand):
                     continue
                 game.active = False
                 self.stdout.write(f"  No winner for {game}")
-                create_message(
-                    code="LM-OOO",
-                    context={"league": game.get_league_display(), "prize": prize_pool},
-                    group=game.group,
-                    link=f"lms_game_detail:{game.id}",
-                )
+                news.lms_nobody_won(game)
 
             # 8. Create next round if this one just completed
             if round_obj.completed and game.active:
@@ -238,12 +209,16 @@ class Command(BaseCommand):
                     Max("round_number")
                 )["round_number__max"]
 
+                created = None
                 if round_obj.round_number == latest_round_num:
                     created = self.create_next_round(game=game, previous_round=round_obj)
                     if created:
                         self.stdout.write(f"  Created Round {created.round_number}")
                     else:
                         self.stdout.write("  Next round not created (no fixtures or already exists)")
+                news.lms_round_over(
+                    game, round_obj, alive_count, game.entries.count(), created
+                )
 
         # Final pass: ensure active games have a next round ready
         self.stdout.write("\nChecking active games for missing next rounds...")

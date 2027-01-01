@@ -1,6 +1,7 @@
 # lms/services/pick_resolution.py
 from django.utils import timezone
 from lms.models import LMSPick, LMSEntry
+from player_messages import news
 
 
 def assign_missing_picks(game, round_obj):
@@ -68,6 +69,7 @@ def assign_missing_picks(game, round_obj):
                 auto_assigned=True,
                 result="PENDING",
             )
+            news.lms_team_given(game, round_obj, entry.user, team)
             break
 
 
@@ -134,11 +136,13 @@ def handle_unresolved_postponed_picks(game, round_obj):
             if new_fixture.status_code in POSTPONED_STATUS_CODES:
                 continue  # Replacement also postponed
 
+            postponed = pick.team_name
             pick.team_name = team
             pick.fixture = new_fixture
             pick.result = "PENDING"
             pick.auto_assigned = True
             pick.save(update_fields=["team_name", "fixture", "result", "auto_assigned"])
+            news.lms_team_given(game, round_obj, pick.entry.user, team, postponed=postponed)
             break
 
 

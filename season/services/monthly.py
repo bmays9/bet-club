@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from django.db import transaction
 from django.utils import timezone
 
+from player_messages import news
 from score_predict.models import Fixture
 from season.models import PrizeCategory, PrizePayout, PrizePool, StandingsBatch
 from season.services.scoring import (
@@ -199,4 +200,7 @@ def award_month(game, month, season_over=False, replace=False):
     payouts = month_payouts(game, month, season_over)
     for payout in payouts:
         payout.save()
+    news.season_month_won(
+        game, month, [p.recipient.user for p in payouts], payouts[0].points, payouts[0].amount,
+    )
     return payouts

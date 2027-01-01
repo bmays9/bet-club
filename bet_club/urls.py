@@ -33,6 +33,7 @@ urlpatterns = [
     path('groups/', include('groups.urls')),
     path("horses/", include("game_horse.urls")),
     path("lms/", include("lms.urls")),
+    path("reminders/", include("player_messages.urls")),
     path("scores/", include("score_predict.urls")),
     path("season/", include("season.urls")),
     path("summernote/", include("django_summernote.urls")),

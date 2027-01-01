@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from bank.services import apply_batch
 from bet_club.ui import PLAYER_COLOURS, member_looks
+from player_messages import news
 from season.templatetags.dict_extras import ordinal
 
 from .api import FplError, fetch_league
@@ -109,11 +110,36 @@ def maybe_update_fpl():
         try:
             league = refresh(league)
             print(f"[FPL] updated {league.name}")
+            report_gameweek(league)
             settle(league)
         except FplError as e:
             print(f"[FPL] {league.name} not updated: {e}")
         except Exception:
             logger.exception("[FPL] %s not updated", league.name)
+
+
+def report_gameweek(league):
+    """News once a gameweek is finished: the best score, and any new leader."""
+    if league.replaced or not league.event_finished:
+        return
+    teams = list(league.teams.select_related("user").prefetch_related("scores"))
+    week = {
+        team: s.points for team in teams for s in team.scores.all() if s.event == league.event
+    }
+    placed = [team for team in teams if team.rank]
+    if not week or not placed:
+        return
+
+    def people(found):
+        return [team.user or team.manager for team in found]
+
+    points = max(week.values())
+    first = min(team.rank for team in placed)
+    leaders = [team for team in placed if team.rank == first]
+    news.fantasy_gameweek(
+        league, league.event, people(t for t in week if week[t] == points), points,
+        people(leaders), leaders[0].total,
+    )
 
 
 # -------------------------------------------------------
@@ -195,6 +221,7 @@ def settle(league):
             winners=[team.user for team in leaders], prize_pool=pot,
             description=f"Fantasy Premier League - {league.get_kind_display()} game",
         )
+        news.fantasy_won(league, [team.user for team in leaders], pot)
     return True
 
 

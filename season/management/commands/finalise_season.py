@@ -6,7 +6,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from bank.services import apply_batch
-from player_messages.utils import create_message
+from player_messages import news
 from season.models import Game, StandingsRow
 from season.services.money import get_awards, player_totals
 from season.services.monthly import (
@@ -48,7 +48,7 @@ class Command(BaseCommand):
             if [(t["username"], t["net"]) for t in totals] != shown:
                 raise CommandError("The amounts changed since the preview. Run it again.")
             self.settle(game, totals)
-        self.send_messages(game, totals)
+        news.season_finished(game, [(t["player_game"].user, t["net"]) for t in totals])
         self.stdout.write(self.style.SUCCESS(f"\nGame '{game.name}' finalised."))
 
     def prepare(self, game_id, force, show=False):
@@ -147,15 +147,3 @@ class Command(BaseCommand):
         game.status = Game.Status.FINISHED
         game.end_date = timezone.localdate()
         game.save(update_fields=["status", "end_date"])
-
-    def send_messages(self, game, totals):
-        for t in totals:
-            user = t["player_game"].user
-            try:
-                create_message(
-                    code="SE-END",
-                    context={"User": user, "game": game.name, "net": f"GBP{t['net']:+.2f}"},
-                    group=game.group, receiver=user, actor=user, link="season_overall",
-                )
-            except Exception as e:
-                self.stdout.write(self.style.WARNING(f"  No message to {user.username}: {e}"))

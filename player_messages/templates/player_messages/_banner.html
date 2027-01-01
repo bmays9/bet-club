@@ -1,0 +1,13 @@
+{% if first %}
+<section class="bc-remind {% if not calls %}bc-remind-calm{% endif %}" aria-label="Waiting for you">
+  <div class="bc-wrap">
+    {% for item in first %}{% include "player_messages/_reminder.html" %}{% endfor %}
+    {% if rest %}
+    <details>
+      <summary>{{ rest|length }} {% if only_invites %}{% if calls %}{% else %}more {% endif %}game{{ rest|pluralize }} to join{% else %}more{% endif %}</summary>
+      {% for item in rest %}{% include "player_messages/_reminder.html" %}{% endfor %}
+    </details>
+    {% endif %}
+  </div>
+</section>
+{% endif %}

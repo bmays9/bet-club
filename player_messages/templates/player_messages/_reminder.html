@@ -1,0 +1,15 @@
+<div class="bc-remind-row">
+  {% include "ui/icon.html" with name=item.icon size=24 %}
+  <p><strong>{{ item.title }}</strong>{% if many_groups %} <span>{{ item.group.name }}</span>{% endif %}<br>{{ item.detail }}</p>
+  <div>
+    {% if item.dismiss %}
+    <form method="post" action="{% url 'dismiss_reminder' %}">
+      {% csrf_token %}
+      <input type="hidden" name="key" value="{{ item.key }}">
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <button type="submit">{{ item.dismiss }}</button>
+    </form>
+    {% endif %}
+    <a class="btn btn-sm" href="{{ item.url }}" {% if item.external %}target="_blank" rel="noopener"{% endif %}>{{ item.button }}</a>
+  </div>
+</div>

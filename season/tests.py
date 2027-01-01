@@ -412,6 +412,33 @@ class SeasonPrizeTests(TestCase):
         with self.assertRaisesMessage(CommandError, "already finished"):
             self.finalise(now)
 
+    def news(self):
+        return list(self.group.news.order_by("id").values_list("text", flat=True))
+
+    def test_news_when_the_leader_changes(self):
+        self.play_october_and_november()
+        call_command("update_season_scores", stdout=StringIO())
+        self.assertEqual(self.news(), [])  # the lead when the news starts is not a change
+        self.table(self.leagues[0], at(12, 9), 19, [11, 7, 19, 5, 5, 6, 4, 4, 4])
+        for _ in range(2):
+            call_command("update_season_scores", stdout=StringIO())
+        text, = self.news()
+        self.assertRegex(text, r"^cat now leads 26/27 with \d+(\.\d+)? points\.$")
+
+    def test_news_of_the_month_and_the_end(self):
+        self.play_october_and_november()
+        self.monthly(at(12, 3))
+        self.monthly(at(12, 3))
+        self.assertEqual(self.news(), [
+            "bob wins the November prize in 26/27 with 17.41 points. "
+            "£10, paid at the end of the season."])
+        self.group.news.all().delete()
+        self.finish_season()
+        self.finalise(at(5, 10, year=2027), force=True)
+        last = self.group.news.filter(text__startswith="26/27 is over and has been paid out.")
+        self.assertEqual(last.count(), 1)
+        self.assertEqual(self.group.news.exclude(receiver=None).count(), 3)
+
     def test_season_end_refuses_when_not_ready_or_unbalanced(self):
         self.finish_season()
         now = at(5, 10, year=2027)

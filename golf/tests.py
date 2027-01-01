@@ -11,6 +11,8 @@ from django.utils import timezone
 from bank.models import BankBalance, BankTransactionBatch
 from groups.models import UserGroup
 
+from player_messages.reminders import get_reminders
+
 from .management.commands.update_leaderboard import save_leaderboard
 from .models import (
     DraftPick, DraftSlot, EventEntry, GolfEvent, GolfGame, GolfGameEntry,
@@ -107,6 +109,50 @@ class GolfGameTests(TestCase):
 
     def balances(self):
         return {b.user.username: b.balance for b in BankBalance.objects.all()}
+
+    def news(self):
+        return list(self.group.news.order_by("id").values_list("text", flat=True))
+
+    def test_news_after_each_round_and_at_the_end(self):
+        for day in (1, 2):
+            self.update(THURSDAY + timedelta(days=day, hours=6),
+                        leaderboard(day, "In Progress", self.totals))
+        cut = {"6": "cut", "7": "cut", "11": "cut"}
+        self.update(THURSDAY + timedelta(days=3, hours=6),
+                    leaderboard(3, "In Progress", self.totals, cut))
+        self.finish(out=cut)
+        self.assertEqual(self.news(), [
+            "After round 1 of the Open, ann leads on -39.",
+            "After round 2 of the Open, ann leads on -39.",
+            "After round 3 of the Open, ann leads on -39.",
+            "Missed cuts at the Open: bob 2 (£10), cat 1 (£5).",
+            "ann wins the golf at the Open and takes £30.",
+            "ann picked the winner of the Open, Golfer 1, and takes the £15 in fines.",
+        ])
+
+    def test_news_when_nobody_picked_the_winner(self):
+        self.finish({**self.totals, "20": -30}, {"6": "cut"})
+        self.assertEqual(
+            self.news()[-1], "Nobody picked the winner of the Open. The £5 in fines rolls over.")
+
+    def test_reminder_when_it_is_your_turn_in_the_draft(self):
+        ann, bob = self.players[:2]
+        slot = DraftSlot.objects.filter(game_entry__user=ann).first()
+        slot.pick.delete()
+        DraftSlot.objects.filter(pk=slot.pk).update(
+            completed=False, opens_at=THURSDAY - timedelta(hours=10),
+            closes_at=THURSDAY - timedelta(hours=9))
+        GolfGame.objects.update(status="drafting")
+        with self.at(THURSDAY - timedelta(hours=9, minutes=30)):
+            self.assertEqual([r.kind for r in get_reminders(ann)], ["do"])
+            self.assertEqual([r.kind for r in get_reminders(bob)], ["on"])
+        with self.at(THURSDAY - timedelta(hours=8)):
+            advance_drafts()
+            advance_drafts()
+        given = self.group.news.get(receiver=ann)
+        self.assertEqual(
+            given.text, "You ran out of time in the draft for the Open, so you have Golfer 1.")
+        self.assertEqual(self.group.news.filter(text__contains="is finished").count(), 1)
 
     # -- When scores are fetched ---------------------------------------
 

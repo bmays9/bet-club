@@ -69,19 +69,38 @@
     <div class="bc-two bc-home">
         <div class="bc-stack">
             <section class="home-turns">
-                <h2>{% if turns.0.waiting %}Your turn{% elif turns %}On now{% else %}Your turn{% endif %}</h2>
-                {% if turns %}
+                <h2>On now</h2>
+                {% if games_on %}
                 <div class="bc-rows">
-                    {% for turn in turns %}
+                    {% for game in games_on %}
                     <div>
-                        {% include "ui/icon.html" with name=turn.icon %}
-                        <div class="bc-grow"><strong>{{ turn.title }}</strong><small>{{ turn.detail }}</small></div>
-                        <a class="btn btn-sm {% if turn.waiting %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="{{ turn.url }}">{{ turn.button }}</a>
+                        {% include "ui/icon.html" with name=game.icon %}
+                        <div class="bc-grow"><strong>{{ game.title }}</strong><small>{{ game.detail }}</small></div>
+                        <a class="btn btn-sm btn-outline-secondary" href="{{ game.url }}">{{ game.button }}</a>
                     </div>
                     {% endfor %}
                 </div>
                 {% else %}
-                <p class="text-muted mb-0">Nothing is waiting for you.</p>
+                <p class="text-muted mb-0">You aren't in any open games at the moment.</p>
+                {% endif %}
+            </section>
+
+            <section class="home-news">
+                <h2>Latest news</h2>
+                {% if latest_news %}
+                <div class="bc-rows">
+                    {% for item in latest_news|slice:":5" %}{% include "bank/_news.html" %}{% endfor %}
+                </div>
+                {% if latest_news|length > 5 %}
+                <details class="news-older">
+                    <summary>Older news</summary>
+                    <div class="bc-rows">
+                        {% for item in latest_news|slice:"5:" %}{% include "bank/_news.html" %}{% endfor %}
+                    </div>
+                </details>
+                {% endif %}
+                {% else %}
+                <p class="text-muted mb-0">Nothing yet. New leaders, results and winners will show here.</p>
                 {% endif %}
             </section>
 
@@ -111,22 +130,6 @@
                         {% endif %}
                     </tbody>
                 </table>
-            </section>
-            {% endif %}
-
-            {% if player_messages %}
-            <section class="home-news">
-                <h2>Latest news</h2>
-                <div class="bc-rows">
-                    {% for update in player_messages %}
-                    <div>
-                        <div class="bc-grow">
-                            {% if update.link %}<a href="{{ update.get_link }}">{{ update.message }}</a>{% else %}{{ update.message }}{% endif %}
-                        </div>
-                        <small class="text-nowrap">{{ update.created_at|date:"j M, H:i" }}</small>
-                    </div>
-                    {% endfor %}
-                </div>
             </section>
             {% endif %}
         </div>
