@@ -156,7 +156,7 @@
        or fall, but a poor jumper does so more often, and there are more falls over longer distances.
        Each jump race gives a horse a mark near its real skill, and jumpEst is all that anyone knows. */
     const FENCES = [5, 6, 7, 9],
-        FALL = [0.02, 0.025, 0.03, 0.04];
+        FALL = [0.012, 0.015, 0.018, 0.024];
     const jumpEst = (h) => h.jmarks / (h.jumped + 1);
     const fallRisk = (skill, d) => (d < JUMPS ? 0 : FALL[d - JUMPS] * Math.exp(-0.5 * skill));
     const jumping = (h) => {
@@ -268,7 +268,7 @@
                     const risk = fallRisk(h.jump, race.d),
                         y = R();
                     v += 3 * h.jump;
-                    if (y < risk * 4) at = 1 + R.i(FENCES[race.d - JUMPS]);
+                    if (y < risk * 6) at = 1 + R.i(FENCES[race.d - JUMPS]);
                     if (y < risk) {
                         fell = true;
                         note = 'Fell at fence ' + at;

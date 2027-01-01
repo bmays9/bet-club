@@ -26,7 +26,8 @@ window.FJArt = (() => {
     };
     /* ---------- drawing ---------- */
     const COAT = ['#6b3d22', '#8a4a22', '#3d2a20', '#9b9a96', '#4b2c1a', '#a45f2b'];
-    function horse(c, x, y, s, ph, owner, ci, num, lift = 0, tilt = 0) {
+    function horse(c, x, y, s, ph, owner, ci, num, lift = 0, tilt = 0, down = 0) {
+        // down goes from 0 to 1 as a horse that has fallen ends up on the ground, without its jockey
         const [a, b] = SILK[owner % 6],
             coat = COAT[ci % 6],
             dk = '#0003';
@@ -38,15 +39,16 @@ window.FJArt = (() => {
         c.ellipse(0, 43, 46, 4, 0, 0, 7);
         c.fill();
         const bob = Math.sin(ph * 2) * 1.8;
-        c.translate(0, bob - lift);
+        c.translate(0, down ? down * 24 - lift : bob - lift);
         c.rotate(tilt);
         const leg = (hx, hy, p, far, front) => {
             const sw = Math.sin(p),
-                k = Math.cos(p);
+                k = Math.cos(p),
+                up = 1 - 0.72 * down; // legs fold under a fallen horse
             const kx = hx + sw * 14,
-                ky = hy + 15 - Math.max(0, k) * 5,
+                ky = hy + (15 - Math.max(0, k) * 5) * up,
                 fx = kx + (front ? sw * 11 - Math.max(0, k) * 9 : sw * 13 - Math.max(0, k) * 7),
-                fy = ky + 15 - Math.max(0, k) * 7;
+                fy = ky + (15 - Math.max(0, k) * 7) * up;
             c.strokeStyle = far ? '#2b1a11' : coat;
             c.lineCap = 'round';
             c.lineJoin = 'round';
@@ -124,6 +126,7 @@ window.FJArt = (() => {
             c.textAlign = 'center';
             c.fillText(num, -9, -3.5);
         }
+        if (down) return c.restore();
         c.strokeStyle = '#f6f4ee';
         c.lineWidth = 7;
         c.beginPath();
@@ -255,8 +258,8 @@ window.FJArt = (() => {
             c.beginPath();
             c.moveTo(x, hz);
             c.lineTo(x + sw, hz);
-            c.lineTo(x + sw - 60, H);
-            c.lineTo(x - 60, H);
+            c.lineTo(x + sw - SLANT, H);
+            c.lineTo(x - SLANT, H);
             c.fill();
         }
         const rail = (y, h, k) => {
@@ -286,44 +289,67 @@ window.FJArt = (() => {
         }
         return hz;
     }
-    // A fence runs across the track at a slant. It is drawn in strips from the far side to the near side,
-    // with each horse between two strips, so that horses pass in front of and behind it properly.
-    const fenceX = (f, y, hz, H) => f - ((y - hz) * 161) / (H - hz);
+    // Lines across the track: the grass stripes, the finish and the fences all slant by SLANT pixels.
+    const SLANT = 60,
+        across = (f, y, hz, H) => f - ((y - hz) * SLANT) / (H - hz);
+    // A fence is drawn in strips from the far side to the near side, with each horse between two strips, so
+    // that horses pass in front of and behind it properly. x is its take-off side.
     function fence(c, x, y, x2, y2, h, near) {
-        const w = h * 0.32,
-            band = (a, b, col) => {
+        const w = h * 0.75,
+            quad = (col, ...p) => {
                 c.fillStyle = col;
                 c.beginPath();
-                c.moveTo(x, y - a * h);
-                c.lineTo(x2, y2 - a * h);
-                c.lineTo(x2, y2 - b * h);
-                c.lineTo(x, y - b * h);
+                for (let i = 0; i < 8; i += 2) c.lineTo(p[i], p[i + 1]);
                 c.fill();
             };
-        c.fillStyle = '#9a6c40';
-        c.beginPath();
-        c.moveTo(x, y - h);
-        c.lineTo(x + w, y - h);
-        c.lineTo(x2 + w, y2 - h);
-        c.lineTo(x2, y2 - h);
-        c.fill();
+        quad('#ff9a2e', x - 6, y, x, y, x2, y2, x2 - 6, y2); // the take-off board
+        quad('#4a2f1b', x + w, y, x2 + w, y2, x2 + w, y2 - h, x + w, y - h);
+        quad('#8a6038', x, y - h, x + w, y - h, x2 + w, y2 - h, x2, y2 - h);
+        c.strokeStyle = '#b98c5a';
+        c.lineWidth = 1.2;
+        for (let k = 0; k < 4; k++) {
+            const a = x + ((x2 - x) * k) / 4,
+                b = y + ((y2 - y) * k) / 4 - h;
+            for (const q of [0.1, 0.45, 0.8]) {
+                c.beginPath();
+                c.moveTo(a + w * q, b + 2);
+                c.lineTo(a + w * q + 2, b - 4 - (k % 2) * 2);
+                c.stroke();
+            }
+        }
         if (near) {
-            c.fillStyle = '#4a2f1b';
+            c.fillStyle = '#7a5230';
             c.fillRect(x2, y2 - h, w, h);
+            c.fillStyle = '#3f8a4f';
+            c.fillRect(x2, y2 - h * 0.45, w, h * 0.45);
         }
-        band(0, 1, '#7a5230');
-        band(0, 0.45, '#3f8a4f');
-        band(0, 0.2, '#ff9a2e');
-        c.strokeStyle = '#a57a4d';
-        c.lineWidth = 1;
-        for (let k = 0; k < 7; k++) {
-            const a = x + ((x2 - x) * k) / 7,
-                b = y + ((y2 - y) * k) / 7;
-            c.beginPath();
-            c.moveTo(a, b - h * 0.46);
-            c.lineTo(a + 2, b - h * (1.02 + 0.05 * (k % 3)));
-            c.stroke();
-        }
+    }
+    // a jockey who has come off, curled up on the ground
+    function fallen(c, x, y, s, turn, owner) {
+        const [a, b] = SILK[owner % 6];
+        c.save();
+        c.translate(x, y);
+        c.scale(s, s);
+        c.rotate(turn);
+        c.fillStyle = '#f6f4ee';
+        c.beginPath();
+        c.ellipse(-9, 3, 9, 5, 0.5, 0, 7);
+        c.fill();
+        c.fillStyle = a;
+        c.beginPath();
+        c.ellipse(1, -1, 11, 8, 0, 0, 7);
+        c.fill();
+        c.fillStyle = b;
+        c.fillRect(-2, -8, 6, 14);
+        c.fillStyle = '#e9b48f';
+        c.beginPath();
+        c.arc(13, 1, 4.5, 0, 7);
+        c.fill();
+        c.fillStyle = a;
+        c.beginPath();
+        c.arc(14, 0, 6, -2.2, 1.2);
+        c.fill();
+        c.restore();
     }
     function wing(c, x, y, h) {
         const w = h * 1.4;
@@ -349,5 +375,5 @@ window.FJArt = (() => {
         for (let x = 30; x < W; x += 120) c.fillRect(x, H - 14, 6, 14);
     }
 
-    return { setSilks, silk, horse, fit, scene, fence, fenceX, wing, hero };
+    return { setSilks, silk, horse, fit, scene, fence, fallen, across, wing, hero };
 })();

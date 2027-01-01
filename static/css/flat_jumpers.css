@@ -823,3 +823,20 @@
     flex-wrap: nowrap;
     gap: 10px;
 }
+#fj .news {
+    position: absolute;
+    left: 12px;
+    top: 12px;
+    max-width: 46%;
+}
+#fj .news div {
+    background: var(--red);
+    color: #fff;
+    font-weight: 700;
+    padding: 6px 12px;
+    margin-bottom: 6px;
+    border-radius: 4px;
+}
+#fj .fell {
+    color: var(--bad);
+}

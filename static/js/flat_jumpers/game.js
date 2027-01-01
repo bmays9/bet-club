@@ -1,7 +1,7 @@
 // Flat Jumpers screens. The rules are in engine.js and the drawing is in art.js.
 {
     const { DIST, FUR, GOING, SPLIT, FEE, STAKE, Game, condition, conditionPct, places } = HR,
-        { horse, fit, scene, fence, fenceX, wing } = FJArt;
+        { horse, fit, scene, fence, fallen, across, wing } = FJArt;
     const $ = (i) => document.getElementById(i),
         SAVED = JSON.parse($('saved').textContent),
         D = SAVED.data;
@@ -355,14 +355,20 @@
  <div><aside class="slip"><h2>Bet slip</h2>${who('data-better', ui.better)}${b ? `<p style="margin-top:10px"><b>${gbp(b.stake)} ${b.ew ? 'each way' : 'to win'}</b> on ${esc(hs(b.id).name)} at ${price(ui.odds[b.k])}.</p><button class="alt" id="unbet" style="margin-top:12px">Remove bet</button>` : s == null ? `<p class="mute" style="margin-top:8px">Pick a horse's odds to bet. One bet a race, up to ${gbp(max)}.</p>` : `<p style="margin-top:8px"><b>${esc(f[s].name)}</b> at ${price(ui.odds[s])}</p><div class="seg"><button data-ew="0" aria-pressed="${!ui.ew}">Win</button><button data-ew="1" aria-pressed="${!!ui.ew}" ${pl < 2 ? 'disabled' : ''}>Each way</button></div><label for="stake">Stake</label><input id="stake" type="number" inputmode="numeric" min="10" step="10" max="${max}" value="${ui.stake || 100}"><p id="ret" style="margin:10px 0"></p><button class="go" id="bet" style="width:100%">Place bet</button><p class="msg" id="msg" role="status"></p>`}<p class="mute" style="margin-top:12px">${pl < 2 ? 'Win only with this few runners.' : `Each way pays ${pl} places at 1/${fr} of the odds.`}</p></aside>${big(r) ? `<section class="pre beside" id="preview"><h2>Big race preview</h2>${preview(g.m, r, f)}</section>` : ''}</div></div></div>`;
         },
         run() {
-            return `<div class="track"><canvas id="track"></canvas><div class="call" id="call"></div><i class="pr" id="pr"></i></div><div class="w play line sp"><div><h2>${TIME[ui.race]} ${esc(g.races()[ui.race].name)}</h2><p class="mute" id="togo" role="status"></p></div><button class="alt" id="skip">Skip to result</button></div>`;
+            return `<div class="track"><canvas id="track"></canvas><div class="call" id="call"></div><div class="news" id="news" role="status"></div><i class="pr" id="pr"></i></div><div class="w play line sp"><div><h2>${TIME[ui.race]} ${esc(g.races()[ui.race].name)}</h2><p class="mute" id="togo" role="status"></p></div><button class="alt" id="skip">Skip to result</button></div>`;
         },
         result() {
             const R = ui.res,
                 w = R[0],
                 r = g.races()[ui.race],
                 all = ui.settled;
-            return `<div class="w play"><div class="win">${silk(w.owner, 110)}<div><p class="mute">Winner, ${esc(r.name)}</p><h1>${esc(w.n)}</h1><p>${esc(w.owner)}, ${price(w.o)}, wins ${gbp(w.z)}</p></div></div><div class="line sp" style="margin:18px 0 6px"><div>${all.length ? all.map((b) => `<p>${people().length > 1 ? esc(b.player) + ': ' : ''}${esc(b.n)} ${b.back > 0 ? `returned <b>${gbp(b.back)}</b> from a ${gbp(b.cost)} bet` : `lost ${gbp(b.cost)}`}.</p>`).join('') : '<p>No bets on this race.</p>'}</div><button class="go" id="next">${nextRace(ui.race + 1) < 6 ? 'Next race' : 'Finish the meeting'}</button></div><div class="scroll"><table><thead><tr><th></th><th></th><th>Horse</th><th class="r">Behind</th><th class="r">Odds</th><th class="r">Rating earned</th><th class="r">Prize</th></tr></thead><tbody>${R.map((x, i) => `<tr><td><b>${x.fell ? 'F' : i + 1}</b></td><td>${silk(x.owner, 30)}</td><td><button class="nm" data-h="${x.id}">${esc(x.n)}</button><div class="mute">${esc(x.owner)}${x.note ? ', ' + x.note.toLowerCase() : ''}</div></td><td class="r">${i ? x.by : ''}</td><td class="r">${price(x.o)}</td><td class="r">${x.fig ?? ''}</td><td class="r"><b>${x.z ? gbp(x.z) : ''}</b></td></tr>`).join('')}</tbody></table></div></div>`;
+            return `<div class="w play"><div class="win">${silk(w.owner, 110)}<div><p class="mute">Winner, ${esc(r.name)}</p><h1>${esc(w.n)}</h1><p>${esc(w.owner)}, ${price(w.o)}, wins ${gbp(w.z)}</p></div></div><div class="line sp" style="margin:18px 0 6px"><div>${all.length ? all.map((b) => `<p>${people().length > 1 ? esc(b.player) + ': ' : ''}${esc(b.n)} ${b.back > 0 ? `returned <b>${gbp(b.back)}</b> from a ${gbp(b.cost)} bet` : `lost ${gbp(b.cost)}`}.</p>`).join('') : '<p>No bets on this race.</p>'}${R.filter(
+                (x) => x.fell,
+            )
+                .map((x) => `<p class="fell"><b>${esc(x.n)}</b> fell at fence ${x.at}.</p>`)
+                .join(
+                    '',
+                )}</div><button class="go" id="next">${nextRace(ui.race + 1) < 6 ? 'Next race' : 'Finish the meeting'}</button></div><div class="scroll"><table><thead><tr><th></th><th></th><th>Horse</th><th class="r">Behind</th><th class="r">Odds</th><th class="r">Rating earned</th><th class="r">Prize</th></tr></thead><tbody>${R.map((x, i) => `<tr><td><b>${x.fell ? 'F' : i + 1}</b></td><td>${silk(x.owner, 30)}</td><td><button class="nm" data-h="${x.id}">${esc(x.n)}</button><div class="mute">${esc(x.owner)}${x.note ? ', ' + x.note.toLowerCase() : ''}</div></td><td class="r">${i ? x.by : ''}</td><td class="r">${price(x.o)}</td><td class="r">${x.fig ?? ''}</td><td class="r"><b>${x.z ? gbp(x.z) : ''}</b></td></tr>`).join('')}</tbody></table></div></div>`;
         },
         stable() {
             // people first, then the computer stables. Only what racing has shown is on this page
@@ -529,7 +535,7 @@
                 edge = (i) => (i ? (ground(i - 1) + ground(i)) / 2 : ground(0) - gapY * 0.6),
                 front = ground(n - 1) + gapY * 0.8,
                 near = jumps.map((x) => x - cam).filter((x) => x > -W * 0.4 && x < W * 1.4),
-                fx = (f, y) => fenceX(f, y, hz, H),
+                fx = (f, y) => across(f, y, hz, H),
                 tall = (i) => size(i) * 28;
             for (const q of near) wing(c, fx(q, edge(0)), edge(0), tall(0));
             lane.forEach((x, i) => {
@@ -537,9 +543,8 @@
                     y2 = i < n - 1 ? edge(i + 1) : front;
                 for (const q of near) fence(c, fx(q, y), y, fx(q, y2), y2, tall(i), i === n - 1);
                 const z = size(i),
-                    // fences lean, so a horse meets one where the fence crosses its own lane
-                    lean = jumps.length ? fx(0, ground(i)) : 0,
-                    hx = X(x) - cam - 60 * s + lean;
+                    // the fences and the finish slant, so each lane is shifted to meet them on time
+                    hx = X(x) - cam - 60 * s + fx(0, ground(i));
                 let lift = 0,
                     tilt = 0;
                 jumps.forEach((q, k) => {
@@ -549,22 +554,38 @@
                     lift = (bad ? 34 : 52) * (1 - o * o);
                     tilt = (bad && o > 0 ? 0.7 : 0.34) * o;
                 });
-                const down = go(x) > x.end; // on the ground, left behind by the others
-                if (down) {
-                    lift = 0;
-                    tilt = Math.max(0, 0.5 - (go(x) - x.end) / 400);
+                // A fall: the horse pitches forward and slides to a stop, and its jockey rolls on ahead
+                const since = Math.max(0, go(x) - x.end) / (300 * s),
+                    slide = 1 - (1 - Math.min(1, since)) ** 2,
+                    down = Math.min(1, since * 2.2);
+                if (since) {
+                    lift *= 1 - down;
+                    tilt = since < 0.45 ? 0.35 + since : Math.max(0.06, 0.8 - (since - 0.45) * 2);
+                    if (!x.told) {
+                        x.told = true;
+                        $('news').innerHTML += `<div>${esc(x.n)} falls at fence ${x.at}</div>`;
+                    }
+                    fallen(
+                        c,
+                        hx + (70 + 75 * slide) * z,
+                        ground(i) - (8 + 26 * (1 - down)) * z,
+                        z,
+                        slide * 9,
+                        by(x.owner).silk,
+                    );
                 }
                 horse(
                     c,
-                    hx,
+                    hx + 45 * slide * z * (since ? 1 : 0),
                     top + i * gapY,
                     z,
-                    down ? 1.2 : lift ? 2.2 + 0.5 * Math.sign(tilt) : u * T * 9 + x.p,
+                    since ? 1.2 : lift ? 2.2 + 0.5 * Math.sign(tilt) : u * T * 9 + x.p,
                     by(x.owner).silk,
                     x.n.length + x.k,
                     x.k + 1,
                     lift,
                     tilt,
+                    down,
                 );
             });
             for (const q of near) wing(c, fx(q, front), front, tall(n));
