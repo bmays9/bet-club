@@ -57,9 +57,9 @@
     const SPLIT = [0.5, 0.22, 0.12, 0.08, 0.05, 0.03],
         FEE = 0.05,
         TOP = 100000, // the most a forecast or a multiple can return
-        EARLYOVER = 1.4, // the bookmaker's margin on them, higher because so much can change
+        EARLYOVER = 1.25, // the bookmaker's margin on them, higher because so much can change
         WIDE = 1.5, // and how much less sure the form is that far ahead
-        EARLY = 4, // early prices open this many meetings before a Class 1 race
+        EARLY = 4, // early prices open after this many meetings in a game's first season
         MOVE = 0.5, // how far the biggest bet allowed moves the odds
         CLASS_MAX = { 4: 104, 3: 999, 2: 999, 1: 999 },
         CLASS_MIN = { 1: 84, 2: 82 },
@@ -578,15 +578,15 @@
             const halves = Math.round(k * 2);
             return k < 10 && halves % 2 ? [halves, 2] : [Math.round(halves / 2), 1];
         }
-        // Early prices for the next meeting with Class 1 races. They allow for how often a computer stable
-        // leaves a horse out by then, which is more often for its lesser ones. A player decides, so gets no
-        // such allowance.
+        // Early prices for every Class 1 race still to come this season. They allow for how often a computer
+        // stable leaves a horse out by then, which is more often for its lesser ones and for a longer wait.
+        // A player decides, so gets no such allowance. The first season waits until enough horses have raced.
         earlyMarkets() {
-            for (let m = this.m + 1; m < 16 && m <= this.m + EARLY; m++) {
-                const rs = this.races(m).filter((x) => x.cls === 1);
-                if (rs.length) return rs.map((r) => this.earlyMarket(m, r)).filter(Boolean);
-            }
-            return [];
+            if (this.season === 1 && this.m < EARLY) return [];
+            const out = [];
+            for (let m = this.m + 1; m < 16; m++)
+                for (const r of this.races(m)) if (r.cls === 1) out.push(this.earlyMarket(m, r));
+            return out.filter(Boolean);
         }
         earlyMarket(m, r) {
             const l = this.horses
@@ -599,7 +599,7 @@
                 this.R,
                 l.map((h) => publicEst(h, r.d)),
                 l.map((h) => doubt(h, r.d) * WIDE),
-                l.map((h, i) => (human(h) ? 0 : 0.3 + i * 0.025)),
+                l.map((h, i) => (human(h) ? 0 : 0.36 + i * 0.022 + (m - this.m) * 0.01)),
             );
             const odds = quote(open, EARLYOVER);
             return { over: EARLYOVER, m, r, ids: l.map((h) => h.id), open, book: open, first: odds, odds };
