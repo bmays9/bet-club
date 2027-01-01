@@ -98,6 +98,14 @@ def maybe_update():
         print("[UPDATER] golf update failed:")
         traceback.print_exc()
 
+    # --- Fantasy Premier League: hourly during a gameweek, otherwise twice a day ---
+    try:
+        from fpl.services import maybe_update_fpl
+        maybe_update_fpl()
+    except Exception:
+        print("[UPDATER] FPL update failed:")
+        traceback.print_exc()
+
     # --- Season monthly prize: record the winner once a month's results are in ---
     try:
         call_command("finalise_monthly_winners", verbosity=0)

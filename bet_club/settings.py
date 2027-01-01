@@ -65,6 +65,7 @@ INSTALLED_APPS = [
     'allauth.account',
     'allauth.socialaccount',
     'bank',
+    'fpl',
     'game_horse',
     'golf',
     'groups',

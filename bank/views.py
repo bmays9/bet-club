@@ -36,6 +36,7 @@ def get_game_pnl(user, group):
         "LMS": ["LMS", "Last Man Standing"],
         "Golf": ["Golf", "golf"],
         "Season": ["Season", "season"],
+        "Fantasy": ["Fantasy Premier League"],
     }
 
     result = {}
