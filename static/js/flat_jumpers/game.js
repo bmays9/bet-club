@@ -192,16 +192,20 @@
     };
     /* ---------- big races ---------- */
     const look = (m, r) => `<button class="nm" data-look="${m}-${r.i}">Preview</button>`;
-    // each distance's Class 3, 2 and 1 races, which come four meetings apart
+    // Each distance's two big races, and the best race there that leaves a horse at its peak for Class 1
     function road() {
         const all = [...Array(16).keys()].flatMap((m) => g.races(m).map((r) => ({ ...r, m }))),
             cell = (r) =>
-                `<td class="${r.m < g.m ? 'gone' : ''}"><b>${esc(D.meetings[r.m])}</b><div class="mute">Meeting ${r.m + 1}, ${gbp(r.prize)}</div>${r.cls === 1 && r.m >= g.m ? look(r.m, r) : ''}</td>`;
-        return `<h2 style="margin-top:28px">The road to the big races</h2><p class="mute">A horse that runs in all three has time to be back at its peak for each one.</p><div class="scroll"><table class="road"><thead><tr><th></th><th>Class 3</th><th>Class 2</th><th>Class 1</th></tr></thead><tbody>${DIST.map(
+                `<td class="${r.m < g.m ? 'gone' : ''}"><b>${esc(D.meetings[r.m])}</b><div class="mute">Meeting ${r.m + 1}, ${gbp(r.prize)}</div>${big(r) && r.m >= g.m ? look(r.m, r) : ''}</td>`;
+        return `<h2 style="margin-top:28px">The big races this season</h2><p class="mute">The warm-up is three or four meetings before the Class 1 race, which gives a horse time to be back at its peak. Prizes for the big races change a little every season.</p><div class="scroll"><table class="road"><thead><tr><th></th><th>Class 2</th><th>Warm-up</th><th>Class 1</th></tr></thead><tbody>${DIST.map(
             (d, i) => {
-                const last = all.find((r) => r.d === i && r.cls === 1),
-                    at = (k) => all.find((r) => r.d === i && r.m === last.m - k);
-                return `<tr><td><b>${d}</b><div class="mute">${kind(i)}</div></td>${cell(at(8))}${cell(at(4))}${cell(last)}</tr>`;
+                const l = all.filter((r) => r.d === i),
+                    top = l.find((r) => r.cls === 1),
+                    second = l.find((r) => r.cls === 2),
+                    warm = l
+                        .filter((r) => [3, 4].includes(top.m - r.m))
+                        .sort((a, b) => a.cls - b.cls || b.prize - a.prize)[0];
+                return `<tr><td><b>${d}</b><div class="mute">${kind(i)}</div></td>${cell(second)}${warm === second ? '<td class="mute">The Class 2 race</td>' : cell(warm)}${cell(top)}</tr>`;
             },
         ).join('')}</tbody></table></div>`;
     }
@@ -322,12 +326,12 @@
             return `<div class="w play"><div class="line sp"><div><p class="mute">Season ${g.season}, meeting ${g.m + 1} of 16. Going: ${going()}</p><h1>${esc(D.meetings[g.m])}: ${all.length > 1 ? esc(me().name) + ' to choose' : 'choose your runners'}</h1><p class="mute">Up to three in each race. A horse can run once at each meeting.</p></div><div class="line"><button class="alt" id="auto">Suggest runners</button><button class="alt" id="clear">Clear</button>${ui.turn ? '<button class="alt" id="prev">Back</button>' : ''}<button class="go" id="declare">${nxt ? 'Next: ' + esc(nxt.name) : 'Go racing'}</button></div></div>
  <div class="tabs">${rs.map((x) => `<button data-sel="${x.i}" class="${big(x) ? 'bigrace' : ''}" aria-pressed="${x.i === ui.sel}"><b>${TIME[x.i]} ${DIST[x.d]}</b>${cls(x.cls)}${big(x) ? '' : ','} ${gbp(x.prize)}${x.young ? '<br>Ages 3 and 4' : ''}<span class="pips">${[0, 1, 2].map((k) => `<i class="${E[x.i][k] ? 'on' : ''}"></i>`).join('')}</span></button>`).join('')}</div>
  <section class="ahead">${ahead()}</section>
- <div class="line sp ${big(r) ? 'bighead' : ''}"><div><h2>${esc(r.name)}</h2>${big(r) ? `<p>${cls(r.cls)} ${DIST[r.d]} ${kind(r.d)}, ${gbp(r.prize)}. ${look(g.m, r)}</p>` : ''}</div><span>${n} runner${n === 1 ? '' : 's'}, entry fees ${gbp(fee)}</span></div><p class="mute">${r.young ? 'For 3 and 4-year-olds only.' : r.cls > 2 ? `For horses rated ${HR.CLASS_MAX[r.cls]} or lower.` : `For horses rated ${HR.CLASS_MIN[r.cls]} or higher.`} ${big(r) ? 'Listed by rating and form at this distance.' : 'Listed with horses ready to run first.'} Dark green marks a horse's best distances so far.${soon.length ? ' A line under a distance marks a big race at the next meeting.' : ''}</p><p class="msg" id="msg" role="status"></p>
+ <div class="line sp ${big(r) ? 'bighead' : ''}"><div><h2>${esc(r.name)}</h2>${big(r) ? `<p>${cls(r.cls)} ${DIST[r.d]} ${kind(r.d)}, ${gbp(r.prize)}. ${look(g.m, r)}</p>` : ''}</div><span>${n} runner${n === 1 ? '' : 's'}, entry fees ${gbp(fee)}</span></div><p class="mute">${r.young ? 'For 3 and 4-year-olds only.' : r.cls === 4 ? `For horses rated ${HR.CLASS_MAX[4]} or lower.` : r.cls === 3 ? 'Open to every horse.' : `For horses rated ${HR.CLASS_MIN[r.cls]} or higher, or that have run to ${HR.CLASS_MIN[r.cls]} at ${DIST[r.d]} this season or last.`} ${big(r) ? 'Listed by rating and form at this distance.' : 'Listed with horses ready to run first.'} Dark green marks a horse's best distances so far.${soon.length ? ' A line under a distance marks a big race at the next meeting.' : ''}</p><p class="msg" id="msg" role="status"></p>
  <div class="list" style="margin-top:0">${l
      .map((h) => {
          const at = inR(h.id),
              ok = g.eligible(h, r);
-         return `<div class="h ${at === ui.sel ? 'in' : ''} ${ok ? '' : 'no'}">${silk(h.owner, 34)}<div><button class="nm" data-h="${h.id}">${esc(h.name)}</button><div class="mute">Age ${h.age}, form <span class="form">${form(h)}</span></div>${leaps(h, r.d)}</div>${cond(h)}${trip(h, r.d, soon)}<div class="or r"><b>${h.or}</b><div class="mute">rating</div></div><div class="act">${ok || at >= 0 ? `<button class="${at === ui.sel ? 'go' : 'alt'}" style="width:100%;padding:8px" data-e="${h.id}">${at < 0 ? 'Enter' : at === ui.sel ? 'Entered' : 'In ' + TIME[at]}</button>` : `<span class="mute">${r.young && h.age > 4 ? 'Too old' : h.or ? `Rated too ${h.or > 100 ? 'high' : 'low'}` : 'Must race first'}</span>`}</div></div>`;
+         return `<div class="h ${at === ui.sel ? 'in' : ''} ${ok ? '' : 'no'}">${silk(h.owner, 34)}<div><button class="nm" data-h="${h.id}">${esc(h.name)}</button><div class="mute">Age ${h.age}, form <span class="form">${form(h)}</span></div>${leaps(h, r.d)}</div>${cond(h)}${trip(h, r.d, soon)}<div class="or r"><b>${h.or}</b><div class="mute">rating</div></div><div class="act">${ok || at >= 0 ? `<button class="${at === ui.sel ? 'go' : 'alt'}" style="width:100%;padding:8px" data-e="${h.id}">${at < 0 ? 'Enter' : at === ui.sel ? 'Entered' : 'In ' + TIME[at]}</button>` : `<span class="mute">${r.young && h.age > 4 ? 'Too old' : h.or ? `Rated too ${r.cls === 4 ? 'high' : 'low'}` : 'Must race first'}</span>`}</div></div>`;
      })
      .join('')}</div></div>`;
         },
