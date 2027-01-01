@@ -102,6 +102,7 @@ TEMPLATES = [
         'OPTIONS': {
             'libraries': {
                 'static_version': 'bet_club.static_version',
+                'ui': 'bet_club.ui',
             },
             'context_processors': [
                 'django.template.context_processors.debug',

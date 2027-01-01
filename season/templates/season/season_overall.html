@@ -1,70 +1,46 @@
 {% extends "season/_season_base.html" %}
 {% load dict_extras %}
+{% block pre %}{% if summary %}{{ selected_game.name }}{% else %}Football season{% endif %}{% endblock %}
+{% block h1 %}{% with me=summary.me %}{% if not me %}{{ selected_game.name|default:"Season game" }}{% elif summary.gap is None %}You are {{ me.place|ordinal }}{% elif me.place > 1 %}You are {% if me.tied %}joint {% endif %}{{ me.place|ordinal }}, {{ summary.gap|floatformat:2 }} points behind {% if overall.0.tied %}the leaders{% else %}{{ overall.0.player_game.user.username }}{% endif %}{% elif me.tied %}You are level on points at the top{% else %}You lead by {{ summary.gap|floatformat:2 }} points{% endif %}{% endwith %}{% endblock %}
 
 {% block season %}
-
 {% if open_games %}
-<div class="mt-3">
-    {% for og in open_games %}
-    {% if og.is_creator %}
-    <div class="card mb-2 border-primary">
-        {% else %}
-        <div class="card mb-2 border-secondary">
-            {% endif %}
-            <div class="card-header d-flex justify-content-between align-items-center py-2">
-                <div>
-                    <strong>{{ og.game.name }}</strong>
-                    {% if og.game.status == "draft" %}
-                    <span class="badge bg-primary ms-2">Draft in Progress</span>
-                    {% else %}
-                    <span class="badge bg-warning text-dark ms-2">Setting Up</span>
-                    {% endif %}
-                    <span class="text-muted small ms-2">{{ og.num_players }} player(s)</span>
-                </div>
-                <div class="d-flex gap-1 flex-wrap justify-content-end">
-                    {% if og.game.status == "draft" %}
-                    <a href="{% url 'season_draft' og.game.id %}" class="btn btn-primary btn-sm">Go to Draft</a>
-                    {% elif og.is_creator %}
-                    <a href="{% url 'season_edit_draft_date' og.game.id %}" class="btn btn-outline-primary btn-sm">Draft Date</a>
-                    <a href="{% url 'season_edit_handicaps' og.game.id %}" class="btn btn-outline-secondary btn-sm">
-                        Handicaps{% if og.missing_handicaps %} <span class="badge bg-danger">!</span>{% endif %}
-                    </a>
-                    <a href="{% url 'season_manage_draft_order' og.game.id %}" class="btn btn-outline-success btn-sm">Draft Order</a>
-                    {% elif not og.is_member %}
-                    <a href="{% url 'season_join_game' og.game.id %}" class="btn btn-success btn-sm">Join</a>
-                    {% else %}
-                    <span class="badge bg-success">Joined</span>
-                    {% endif %}
-                </div>
+<section>
+    <h2>Games being set up</h2>
+    <div class="bc-rows">
+        {% for og in open_games %}
+        <div class="flex-wrap">
+            <div class="bc-grow" style="flex-basis: 16rem">
+                <strong>{{ og.game.name }}</strong>
+                <small>
+                    {{ og.num_players }} player{{ og.num_players|pluralize }}. {% if og.game.status == "draft" %}Draft in progress.{% elif og.game.draft_date %}Draft on {{ og.game.draft_date|date:"D j M Y, H:i" }}.{% else %}Draft date not set.{% endif %}
+                    {% if og.missing_handicaps %}<span class="text-danger">Handicaps missing for {{ og.missing_handicaps|join:", " }}.</span>{% endif %}
+                </small>
             </div>
-            {% if og.missing_handicaps %}
-            <div class="card-body py-2">
-                <p class="text-danger small mb-0">Handicaps missing for: {{ og.missing_handicaps|join:", " }}</p>
+            <div class="bc-actions">
+                {% if og.game.status == "draft" %}
+                <a href="{% url 'season_draft' og.game.id %}" class="btn btn-primary btn-sm">Go to draft</a>
+                {% elif og.is_creator %}
+                <a href="{% url 'season_edit_draft_date' og.game.id %}" class="btn btn-outline-secondary btn-sm">Draft date</a>
+                <a href="{% url 'season_edit_handicaps' og.game.id %}" class="btn btn-outline-secondary btn-sm">Handicaps{% if og.missing_handicaps %} <span class="badge bg-danger">!</span>{% endif %}</a>
+                <a href="{% url 'season_manage_draft_order' og.game.id %}" class="btn btn-outline-secondary btn-sm">Draft order</a>
+                {% elif not og.is_member %}
+                <a href="{% url 'season_join_game' og.game.id %}" class="btn btn-primary btn-sm">Join</a>
+                {% else %}
+                <span class="badge bg-success">Joined</span>
+                {% endif %}
             </div>
-            {% endif %}
-            {% if og.game.draft_date %}
-            <div class="card-footer py-1 small text-muted">Draft: {{ og.game.draft_date|date:"D d M Y H:i" }}</div>
-            {% else %}
-            <div class="card-footer py-1 small text-warning">Draft date not set</div>
-            {% endif %}
         </div>
         {% endfor %}
     </div>
-    {% endif %}
+</section>
+{% endif %}
 
 {% if overall %}
 
 {% if summary %}
 {% with me=summary.me %}
-<section class="season-summary mb-3" aria-label="Your season">
-    <div>
-        <strong class="season-place">{% if me.tied %}Joint {% endif %}{{ me.place|ordinal }}</strong>
-        {% if summary.gap is not None %}
-        {% if me.place > 1 %}<span>{{ summary.gap|floatformat:2 }} points behind the leader</span>
-        {% elif me.tied %}<span>level on points at the top</span>
-        {% else %}<span>{{ summary.gap|floatformat:2 }} points ahead of 2nd</span>{% endif %}
-        {% endif %}
-    </div>
+<section class="bc-stats" aria-label="Your season">
     <div>
         <strong>{% include "season/_money.html" with amount=me.net_total %}</strong>
         <span>if the season ended today</span>
@@ -89,66 +65,71 @@
 {% endwith %}
 {% endif %}
 
-<div class="season-ladders" style="--rows: {{ ladder_rows }}; --leagues: {{ league_codes|length }}">
-    <section>
-        <h3>Leaderboard</h3>
-        <div class="ladder" role="table" aria-label="Leaderboard">
-            <div class="ladder-row ladder-head" role="row">
-                <span role="columnheader" aria-label="Position"></span>
-                <span role="columnheader" class="text-start">Player</span>
-                <span role="columnheader">Games</span>
-                <span role="columnheader">Points</span>
-                <span role="columnheader">Money</span>
-                {% for code in league_codes %}<span role="columnheader">{{ code }}</span>{% endfor %}
-            </div>
-            <div class="ladder-space" role="rowgroup">
-                {% for player in overall %}
-                <div class="ladder-row {% if player.player_game.user_id == user.id %}season-me{% endif %}" role="row" style="--row: {{ player.row }}">
-                    <span role="cell">{{ player.place }}{% if player.tied %}={% endif %}</span>
-                    <span role="cell" class="text-start">{% include "season/_player.html" with pg=player.player_game %}</span>
-                    <span role="cell">{{ player.games_played }}</span>
-                    <strong role="cell">{{ player.total_points|floatformat:2 }}</strong>
-                    <span role="cell">{% include "season/_money.html" with amount=player.net_total %}</span>
-                    {% for league in player.league_places %}<span role="cell" class="heat heat-{{ league.heat }}">{{ league.place|default:"-" }}</span>{% endfor %}
-                </div>
+<section>
+    <h2>Leaderboard</h2>
+    <div class="table-responsive">
+    <table class="season-table season-lead table">
+        <thead>
+            <tr>
+                <th aria-label="Position"></th>
+                <th class="text-start">Player</th>
+                <th class="wide-only">Games</th>
+                <th>Points</th>
+                <th>Money</th>
+                {% for code in league_codes %}<th class="wide-only">{{ code }}</th>{% endfor %}
+            </tr>
+        </thead>
+        <tbody>
+            {% for player in overall %}
+            <tr {% if player.player_game.user_id == user.id %}class="season-me"{% endif %}>
+                <td>{{ player.place }}{% if player.tied %}={% endif %}</td>
+                <td class="text-start">{% include "season/_player.html" with pg=player.player_game %}</td>
+                <td class="season-played wide-only">{{ player.games_played }}</td>
+                <td><strong>{{ player.total_points|floatformat:2 }}</strong></td>
+                <td>{% include "season/_money.html" with amount=player.net_total %}</td>
+                {% for league in player.league_places %}<td class="wide-only"><span class="heat heat-{{ league.heat }}">{{ league.place|default:"-" }}</span></td>{% endfor %}
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    <p class="bc-note">Money is what each player would win or pay if the season ended today.<span class="wide-only"> PL, CH, L1 and L2 are places in each league.</span> Tap a player to see their teams.</p>
+</section>
+
+{% if league_ladders %}
+<section>
+    <h2>League points</h2>
+    <div class="ladder-scroll">
+    <div class="ladder-leagues" style="--rows: {{ ladder_rows }}; --leagues: {{ league_codes|length }}">
+        {% for league in league_ladders %}
+        <div>
+            <div class="ladder-head">{{ league.name }}</div>
+            <div class="ladder-space">
+                {% for p in league.players %}
+                <a class="ladder-chip player-{{ colours|get_item:p.player_game.id }} {% if p.player_game.user_id == user.id %}season-me{% endif %}" style="--row: {{ p.row }}" href="{% url 'season_player' p.player_game.id %}?group={{ selected_group.id }}&amp;game={{ selected_game.id }}">
+                    <span class="season-name">{% if p.player_game.user_id == user.id %}You{% else %}{{ p.player_game.user.username }}{% endif %}</span>
+                    <span>{{ p.points|floatformat:2 }}</span>
+                </a>
                 {% endfor %}
             </div>
         </div>
-    </section>
-
-    {% if league_ladders %}
-    <section>
-        <h3>League points</h3>
-        <div class="ladder ladder-leagues">
-            {% for league in league_ladders %}
-            <div>
-                <div class="ladder-head">{{ league.name }}</div>
-                <div class="ladder-space">
-                    {% for p in league.players %}
-                    <a class="ladder-chip player-{{ colours|get_item:p.player_game.id }} {% if p.player_game.user_id == user.id %}season-me{% endif %}" style="--row: {{ p.row }}" href="{% url 'season_player' p.player_game.id %}?group={{ selected_group.id }}&amp;game={{ selected_game.id }}">
-                        <span class="season-name">{{ p.player_game.user.username }}</span>
-                        <span>{{ p.points|floatformat:2 }}</span>
-                    </a>
-                    {% endfor %}
-                </div>
-            </div>
-            {% endfor %}
-        </div>
-    </section>
-    {% endif %}
-</div>
-<p class="season-note">Tap a player to see their teams. The further apart two players are, the bigger the points gap between them. PL, CH, L1 and L2 are places in each league. Money is what each player would win or pay if the season ended today.</p>
+        {% endfor %}
+    </div>
+    </div>
+    <p class="bc-note">The further apart two players are, the bigger the points gap.</p>
+</section>
+{% endif %}
 
 {% if history %}{% include "season/_history.html" %}{% endif %}
 
-<div class="season-forms">
-    {% for table in form_tables %}
-    {% include "season/_form_table.html" %}
-    {% endfor %}
-</div>
-<p class="season-note">+ counts teams to win and handicap teams, &minus; counts teams to lose. PPG is points per game.</p>
-
-<p class="season-note">As of: {{ latest_time|date:"j M Y H:i" }}</p>
+<section>
+    <div class="season-forms">
+        {% for table in form_tables %}
+        {% include "season/_form_table.html" %}
+        {% endfor %}
+    </div>
+    <p class="bc-note">+ counts teams to win and handicap teams, &minus; counts teams to lose. PPG is points per game. As of {{ latest_time|date:"j M Y, H:i" }}.</p>
+</section>
 
 {% else %}
 <p>No data available yet.</p>

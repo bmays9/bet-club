@@ -1,0 +1,5 @@
+{% if team in used_teams or date <= now %}
+<span class="lms-team">{% if colour %}<span class="team-swatch" style="background:{{ colour }}"></span>{% endif %}{{ team }} <span class="badge bg-secondary">{% if team in used_teams %}Used{% else %}Started{% endif %}</span></span>
+{% else %}
+<button type="button" class="btn btn-outline-primary team-btn" data-team="{{ team }}" aria-pressed="false">{% if colour %}<span class="team-swatch" style="background:{{ colour }}"></span>{% endif %}{{ team }}</button>
+{% endif %}

@@ -1,7 +1,7 @@
 <section>
-    <h3>{{ table.title }}{% if table.note %} <small>{{ table.note }}</small>{% endif %}</h3>
+    <div class="bc-head"><h2>{{ table.title }}</h2>{% if table.note %}<span>{{ table.note }}</span>{% endif %}</div>
     <div class="table-responsive">
-    <table class="season-table table table-sm table-bordered">
+    <table class="season-table table">
         <thead>
             <tr>
                 <th class="text-start">Player</th>

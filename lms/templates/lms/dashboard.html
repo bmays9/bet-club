@@ -1,143 +1,71 @@
-{% extends "base.html" %}
+{% extends "page.html" %}
+{% block head_title %}Last Man Standing - BetClub{% endblock %}
+{% block pre %}Pick one team to win each round. If they don't, you're out.{% endblock %}
+{% block h1 %}Last Man Standing{% endblock %}
+{% block side %}<p class="bc-actions"><a href="{% url 'lms_rules' %}" class="btn btn-outline-secondary">Rules</a><a href="{% url 'lms_history' %}" class="btn btn-outline-secondary">History</a><a href="{% url 'lms_create_game' %}" class="btn btn-primary">New game</a></p>{% endblock %}
 {% block content %}
-
-{% if user.is_authenticated %}
-<div class="container mt-4">
-
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <h2>Last Man Standing</h2>
-        <div>
-            <a href="{% url 'lms_history' %}" class="btn btn-outline-secondary btn-sm">History</a>
-            <a href="{% url 'lms_rules' %}" class="btn btn-outline-info btn-sm ms-1">Rules</a>
-            <a href="{% url 'lms_create_game' %}" class="btn btn-success btn-sm ms-1">+ New Game</a>
-        </div>
-    </div>
-
+<div class="bc-stack">
     {% if entries_with_rounds %}
-    <h5>Your Active Games</h5>
-    <div class="table-responsive mb-4">
-        <table class="table table-hover align-middle small-font">
-            <thead class="table-dark">
-                <tr>
-                    <th>League</th>
-                    <th>Group</th>
-                    <th>Round</th>
-                    <th>Deadline</th>
-                    <th>Your Pick</th>
-                    <th>Status</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for item in entries_with_rounds %}
-                <tr>
-                    <td>
-                        <strong>{{ item.entry.game.get_league_display }}</strong><br>
-                        <span class="text-muted small">&pound;{{ item.entry.game.entry_fee }}</span>
-                    </td>
-                    <td>{{ item.entry.game.group.name }}</td>
-                    <td>
-                        {% if item.next_round %}
-                        Round {{ item.next_round.round_number }}
-                        {% else %}
-                        <span class="text-muted">-</span>
-                        {% endif %}
-                    </td>
-                    <td class="small">
-                        {% if item.next_round %}
-                        {% if item.entry.game.deadline_mode == 'first_game' %}
-                        First KO
-                        {% if item.next_round.auto_pick_team %}
-                        <br><span class="text-muted">Auto: {{ item.next_round.auto_pick_team }}</span>
-                        {% endif %}
-                        {% else %}
-                        Your pick KO
-                        {% endif %}
-                        <br><span class="text-muted">1st KO: {{ item.next_round.start_date|date:"D j M, H:i" }}</span>
-                        {% endif %}
-                    </td>
-                    <td>
-                        {% if item.existing_pick %}
-                        <strong>{{ item.existing_pick.team_name }}</strong>
-                        {% if item.existing_pick.result == 'WIN' %}
-                        <span class="badge ms-1 bg-success">WIN</span>
-                        {% elif item.existing_pick.result == 'LOSE' %}
-                        <span class="badge ms-1 bg-danger">LOSE</span>
-                        {% elif item.existing_pick.result == 'DRAW' %}
-                        <span class="badge ms-1 bg-warning text-dark">DRAW</span>
-                        {% endif %}
-                        {% else %}
-                        <em class="text-muted">Not picked</em>
-                        {% endif %}
-                    </td>
-                    <td>
-                        {% if item.status == 'Alive' %}
-                        <span class="badge bg-success">Alive</span>
-                        {% elif item.status == 'Out' %}
-                        <span class="badge bg-danger">Out</span>
-                        {% elif item.status == 'Pending' %}
-                        <span class="badge bg-warning text-dark">Pending</span>
-                        {% else %}
-                        <span class="badge bg-secondary">No Pick</span>
-                        {% endif %}
-                    </td>
-                    <td>
-                        <a href="{% url 'lms_game_detail' item.entry.game.id %}" class="btn btn-sm btn-outline-primary">View</a>
-                        {% if item.next_round and item.status == 'No Pick' and item.entry.alive %}
-                        <a href="{% url 'lms_pick' item.entry.game.id item.next_round.id %}"
-                           class="btn btn-sm btn-primary ms-1">Pick</a>
-                        {% endif %}
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
+    <section>
+        <h2>Your games</h2>
+        <div class="bc-rows">
+            {% for item in entries_with_rounds %}
+            <div class="flex-wrap">
+                <div class="bc-grow" style="flex-basis: 14rem">
+                    <strong>{{ item.entry.game.get_league_display }}{% if item.next_round %}, round {{ item.next_round.round_number }}{% endif %}</strong>
+                    <small>{{ item.entry.game.group.name }}, &pound;{{ item.entry.game.entry_fee }} entry</small>
+                </div>
+                <div class="bc-grow" style="flex-basis: 14rem">
+                    {% if item.existing_pick %}
+                    Your pick: <strong>{{ item.existing_pick.team_name }}</strong>
+                    {% include "lms/_result.html" with result=item.existing_pick.result %}
+                    {% elif item.status == 'Out' %}
+                    <span class="text-muted">No pick</span>
+                    {% else %}
+                    Not picked yet
+                    {% endif %}
+                    {% if item.next_round %}
+                    <small>
+                        First kick-off {{ item.next_round.start_date|date:"D j M, H:i" }}.
+                        {% if item.entry.game.deadline_mode == 'first_game' %}{% if item.next_round.auto_pick_team %}If you don't pick, you get {{ item.next_round.auto_pick_team }}.{% endif %}{% else %}Pick any time before your team kicks off.{% endif %}
+                    </small>
+                    {% endif %}
+                </div>
+                {% if item.status == 'Alive' %}<span class="badge bg-success">Still in</span>
+                {% elif item.status == 'Out' %}<span class="badge bg-danger">Out</span>
+                {% elif item.status == 'Pending' %}<span class="badge bg-primary">Picked</span>
+                {% else %}<span class="badge bg-warning">No pick</span>{% endif %}
+                <div class="bc-actions">
+                    <a href="{% url 'lms_game_detail' item.entry.game.id %}" class="btn btn-sm btn-outline-secondary">View</a>
+                    {% if item.next_round and item.status == 'No Pick' and item.entry.alive %}
+                    <a href="{% url 'lms_pick' item.entry.game.id item.next_round.id %}" class="btn btn-sm btn-primary">Make pick</a>
+                    {% endif %}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
     {% endif %}
 
     {% if joinable_games %}
-    <h5>Join a Game</h5>
-    <div class="table-responsive mb-4">
-        <table class="table table-hover small-font">
-            <thead class="table-dark">
-                <tr>
-                    <th>League</th>
-                    <th>Group</th>
-                    <th>Entry Fee</th>
-                    <th>Round 1 Starts</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for item in joinable_games %}
-                <tr>
-                    <td>{{ item.game.get_league_display }}</td>
-                    <td>{{ item.game.group.name }}</td>
-                    <td>&pound;{{ item.game.entry_fee }}</td>
-                    <td>{{ item.round1.start_date|date:"M d, Y" }}</td>
-                    <td>
-                        <a href="{% url 'lms_pick' item.game.id item.round1.id %}"
-                           class="btn btn-sm btn-outline-success">Join &amp; Pick</a>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
+    <section>
+        <h2>Join a game</h2>
+        <div class="bc-rows">
+            {% for item in joinable_games %}
+            <div>
+                <div class="bc-grow">
+                    <strong>{{ item.game.get_league_display }}</strong>
+                    <small>{{ item.game.group.name }}, &pound;{{ item.game.entry_fee }} entry. Round 1 starts {{ item.round1.start_date|date:"D j M, H:i" }}.</small>
+                </div>
+                <a href="{% url 'lms_pick' item.game.id item.round1.id %}" class="btn btn-sm btn-primary">Join and pick</a>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
     {% endif %}
 
     {% if not entries_with_rounds and not joinable_games %}
-    <div class="alert alert-info">
-        No active LMS games. Create one or wait for someone in your group to start one.
-    </div>
+    <div class="alert alert-info">No active games. Create one, or wait for someone in your group to start one.</div>
     {% endif %}
-
 </div>
-{% else %}
-<div class="container mt-4">
-    <h2>Last Man Standing</h2>
-    <p><a href="{% url 'account_login' %}">Log in</a> to play.</p>
-</div>
-{% endif %}
-
 {% endblock %}

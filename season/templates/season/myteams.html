@@ -1,11 +1,13 @@
 {% extends "season/_season_base.html" %}
+{% block pre %}{{ selected_game.name|default:"Football season" }}{% endblock %}
+{% block h1 %}My teams{% endblock %}
 
 {% block season %}
 {% if picks_data %}
 <section>
-    <h3>My teams <small>Tap a heading to sort</small></h3>
+    <div class="bc-head"><h2>Your teams</h2><span>Tap a heading to sort</span></div>
     <div class="table-responsive">
-    <table id="picks-table" class="season-table table table-sm table-bordered">
+    <table id="picks-table" class="season-table table">
         <thead>
             <tr>
                 <th title="The round of the draft it was picked in">Pick</th>
@@ -46,15 +48,16 @@
 {% endif %}
 
 {% if squads %}
-<h3 class="mt-4">Everyone's teams</h3>
+<section>
+<h2>Everyone's teams</h2>
 <div class="season-squads">
     {% for squad in squads %}
     <section>
-        <h4 class="player-{% load dict_extras %}{{ colours|get_item:squad.player_game.id }}">
-            <a class="season-name" href="{% url 'season_player' squad.player_game.id %}?group={{ selected_group.id }}&amp;game={{ selected_game.id }}">{{ squad.player_game.user.username }}</a>
+        <h4>
+            {% include "season/_player.html" with pg=squad.player_game %}
             {% if squad.points is not None %}<span>{{ squad.points|floatformat:2 }}</span>{% endif %}
         </h4>
-        <table class="season-table table table-sm table-bordered">
+        <table class="season-table table">
             <thead>
                 <tr>
                     <th class="text-start" colspan="2">Team</th>
@@ -78,8 +81,9 @@
     </section>
     {% endfor %}
 </div>
-<p class="season-note">W = to win, H = handicap, L = to lose. Handicap teams include their handicap for the games played so far.</p>
-<p class="season-note">As of: {{ latest_time|date:"j M Y H:i" }}</p>
+<p class="bc-note">W = to win, H = handicap, L = to lose. Handicap teams include their handicap for the games played so far.</p>
+<p class="bc-note">As of: {{ latest_time|date:"j M Y H:i" }}</p>
+</section>
 {% else %}
 <p>No picks available yet.</p>
 {% endif %}

@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% load static %}
-{% block content %}
+{% block main %}
+<main data-bs-theme="light" class="bc-horse">
+<div class="container">
 
 <!-- ── 1. GAME BANNER ── -->
 <h1 id="game-banner">
@@ -344,7 +346,9 @@
     </div>
 </div>
 
-{% endblock content %}
+</div>
+</main>
+{% endblock main %}
 {% block additional %}
 <script type="module" src="{% static 'js/horse_game/load_data.js' %}"></script>
 <script type="module" src="{% static 'js/horse_game/horseracing.js' %}"></script>

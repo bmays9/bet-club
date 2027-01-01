@@ -459,7 +459,7 @@ class SeasonPrizeTests(TestCase):
         # Games: two leagues of 18 played, win + handicap - lose = 18 each
         self.assertEqual(rows["Overall"][0].games, 36)
         self.assertEqual([p["games_played"] for p in main.context["overall"]], [36, 36, 36])
-        self.assertContains(main, '<span role="cell">36</span>', count=3, html=True)
+        self.assertContains(main, '<td class="season-played wide-only">36</td>', count=3, html=True)
         self.assertEqual(rows["Leagues"][0].games, 18)
         self.assertEqual(rows["Teams to Win"][0].games, 18)
         self.assertEqual(rows["Monthly"][0].games, 10)

@@ -1,18 +1,16 @@
 {% extends "season/_season_base.html" %}
-{% load dict_extras %}
+{% load dict_extras ui %}
+{% block pre %}{{ selected_game.name }}{% if place %}, {{ place|ordinal }} overall{% endif %}{% endblock %}
+{% block h1 %}{{ squad.player_game.user.username }}{% endblock %}
 
 {% block season %}
-<nav class="season-filter mb-3" aria-label="Players">
+<nav class="season-filter" aria-label="Players">
     {% for pg in players %}
     <a {% if pg.id == squad.player_game.id %}class="active" aria-current="page" {% endif %}href="{% url 'season_player' pg.id %}?group={{ selected_group.id }}&amp;game={{ selected_game.id }}">{{ pg.user.username }}</a>
     {% endfor %}
 </nav>
 
-<section class="season-summary mb-3" aria-label="{{ squad.player_game.user.username }}">
-    <div class="season-owner player-{{ colours|get_item:squad.player_game.id }}">
-        <strong>{{ squad.player_game.user.username }}</strong>
-        {% if place %}<span>{{ place|ordinal }} overall</span>{% endif %}
-    </div>
+<section class="bc-stats" aria-label="{{ squad.player_game.user.username }}">
     {% if squad.points is not None %}
     <div><strong>{{ squad.points|floatformat:2 }}</strong><span>points</span></div>
     {% endif %}
@@ -21,10 +19,10 @@
 
 <div class="season-columns season-columns-form">
     <section>
-        <h3>Teams</h3>
+        <h2>Teams</h2>
         {% if squad.teams %}
         <div class="table-responsive">
-        <table class="season-table table table-sm table-bordered">
+        <table class="season-table table">
             <thead>
                 <tr>
                     <th></th>
@@ -53,14 +51,14 @@
             </tbody>
         </table>
         </div>
-        <p class="season-note">W = to win, H = handicap, L = to lose. Points are what each team adds to the total, including handicaps for the games played so far. Prize is what the team is winning or costing.</p>
+        <p class="bc-note">W = to win, H = handicap, L = to lose. Points are what each team adds to the total, including handicaps for the games played so far. Prize is what the team is winning or costing.</p>
         {% else %}
         <p>No picks yet.</p>
         {% endif %}
     </section>
     <section>
-        <h3>Money</h3>
-        <table class="season-table table table-sm table-bordered">
+        <h2>Money</h2>
+        <table class="season-table table">
             <tbody>
                 {% for item in money %}
                 <tr><td class="text-start">{{ item.name }}</td><td class="text-end">{% include "season/_money.html" with amount=item.amount %}</td></tr>
@@ -68,8 +66,8 @@
                 <tr class="season-league-start"><td class="text-start"><strong>Total</strong></td><td class="text-end"><strong>{% include "season/_money.html" with amount=net %}</strong></td></tr>
             </tbody>
         </table>
-        <p class="season-note">If the season ended today. Leagues and Monthly include this player's share of the prizes others are winning.</p>
+        <p class="bc-note">If the season ended today. Leagues and Monthly include this player's share of the prizes others are winning.</p>
     </section>
 </div>
-<p class="season-note">As of: {{ latest_time|date:"j M Y H:i" }}</p>
+<p class="bc-note">As of: {{ latest_time|date:"j M Y H:i" }}</p>
 {% endblock %}

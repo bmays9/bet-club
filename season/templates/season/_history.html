@@ -1,11 +1,11 @@
 {% load static_version %}
-<section class="mb-3">
-    <h3>Places over the season <small>Tap a name to follow one player</small></h3>
+<section >
+    <div class="bc-head"><h2>Places over the season</h2><span>Tap a name to follow one player</span></div>
     <div id="places-chart" class="season-chart"></div>
-    <details class="season-note">
+    <details class="bc-note">
         <summary>Points week by week</summary>
         <div class="table-responsive">
-        <table class="season-table table table-sm table-bordered">
+        <table class="season-table table">
             <thead><tr><th class="text-start">Up to</th>{% for p in history.players %}<th>{{ p.name }}</th>{% endfor %}</tr></thead>
             <tbody id="points-table"></tbody>
         </table>

@@ -1,14 +1,11 @@
-{% extends "base.html" %}
-{% load static %}
+{% extends "page.html" %}
+{% block head_title %}Join a group - BetClub{% endblock %}
+{% block h1 %}Join a group{% endblock %}
 {% block content %}
-<!-- content starts here -->
-
-<h2>Join a Group</h2>
-<form method="post">
+<p>Ask whoever started the group for its access code.</p>
+<form method="post" class="bc-form">
     {% csrf_token %}
     {{ form.as_p }}
-    <button type="submit">Join</button>
+    <button type="submit" class="btn btn-primary">Join group</button>
 </form>
-
-<!-- content ends here -->
 {% endblock content %}

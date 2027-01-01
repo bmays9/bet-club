@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{# The sign-in and sign-up pages: what BetClub is, beside the form #}
+{% block header %}{% endblock %}
+{% block main %}
+<div class="bc-front">
+  <div class="bc-wrap">
+    <span class="bc-logo">{% include "ui/logo.html" %}</span>
+    <main class="bc-front-row">
+      <div>
+        <h1>Challenge your friends</h1>
+        <p>Start a group, predict the scores, pick your golfers and see who comes out on top. All money is in-game.</p>
+      </div>
+      <div class="bc-form">
+        {% include "ui/messages.html" %}
+        {% block form %}{% endblock %}
+      </div>
+    </main>
+  </div>
+</div>
+<section class="bc-wrap bc-games" aria-label="Games">
+  <div>{% include "ui/icon.html" with name="ball" size=32 %}<div><strong>Score Predict</strong><span>Call the score of every match</span></div></div>
+  <div>{% include "ui/icon.html" with name="man" size=32 %}<div><strong>Last Man Standing</strong><span>One team a round, until one of you is left</span></div></div>
+  <div>{% include "ui/icon.html" with name="flag" size=32 %}<div><strong>Golf</strong><span>Draft your golfers, and the best scores count</span></div></div>
+</section>
+{% endblock main %}

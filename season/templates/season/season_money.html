@@ -1,11 +1,13 @@
 {% extends "season/_season_base.html" %}
+{% block pre %}{{ selected_game.name|default:"Football season" }}{% endblock %}
+{% block h1 %}Money{% endblock %}
 
 {% block season %}
 {% if player_totals %}
-<section class="season-narrow">
-    <h3>Money summary</h3>
-    <p class="season-note mt-0">The state of play if the season ended now. Nothing is paid until the season is over. League and monthly prizes are paid for by the players who didn't win them, and players who tie share the prize.</p>
-    <table class="season-table table table-sm table-bordered">
+<section class="bc-narrow">
+    <h2>Money summary</h2>
+    <p class="bc-note">The state of play if the season ended now. Nothing is paid until the season is over. League and monthly prizes are paid for by the players who didn't win them, and players who tie share the prize.</p>
+    <table class="season-table table">
         <thead>
             <tr><th class="text-start">Player</th><th>Won</th><th>Paid</th><th>Total</th></tr>
         </thead>
@@ -23,12 +25,12 @@
 </section>
 {% endif %}
 
-<div class="season-forms mt-4">
+<div class="season-forms">
     {% for section in sections %}
     <section>
-        <h3>{{ section.title }}{% if section.note %} <small>{{ section.note }}</small>{% endif %}</h3>
+        <div class="bc-head"><h2>{{ section.title }}</h2>{% if section.note %}<span>{{ section.note }}</span>{% endif %}</div>
         <div class="table-responsive">
-        <table class="season-table table table-sm table-bordered">
+        <table class="season-table table">
             <thead>
                 <tr>
                     {% for col in section.columns %}
@@ -48,7 +50,7 @@
                 <tr {% if it.recipient and user == it.recipient.user %}class="season-me"{% endif %}>
                     {% for col in section.columns %}
                     {% if col == "rank" %}<td>{{ it.rank }}</td>
-                    {% elif col == "player" %}<td class="text-start">{% if it.recipient %}{% include "season/_player.html" with pg=it.recipient %}{% else %}&ndash;{% endif %}</td>
+                    {% elif col == "player" %}<td class="text-start{% if it.winning_pick %} season-pick{% endif %}">{% if it.recipient %}{% include "season/_player.html" with pg=it.recipient %}{% else %}&ndash;{% endif %}</td>
                     {% elif col == "winning_pick" %}<td class="text-start">{{ it.winning_pick.team.name|default:"&ndash;" }}</td>
                     {% elif col == "prize_pool" %}<td class="text-start">{{ it.league.name|default:it.prize_pool.name }}</td>
                     {% elif col == "month" %}<td class="text-start">{{ it.month }}</td>

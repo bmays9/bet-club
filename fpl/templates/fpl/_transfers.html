@@ -1,12 +1,12 @@
-<table class="season-table table table-sm table-bordered fpl-transfers">
+<table class="season-table table fpl-transfers">
     <thead><tr><th>GW</th><th class="text-start">Player</th><th class="text-start">In</th><th class="text-start">Out</th></tr></thead>
     <tbody>
         {% for row in rows %}
-        <tr>
+        <tr{% if row.team.user_id == user.id %} class="season-me"{% endif %}>
             <td>{{ row.event }}</td>
             <td class="text-start">{% include "fpl/_player.html" with team=row.team colour=row.colour %}</td>
-            <td class="text-start">{% for t in row.moves %}<div>{{ t.player_in }}</div>{% endfor %}</td>
-            <td class="text-start">{% for t in row.moves %}<div>{{ t.player_out }}</div>{% endfor %}</td>
+            <td class="text-start">{% for t in row.moves %}{{ t.player_in }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+            <td class="text-start text-muted">{% for t in row.moves %}{{ t.player_out }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
         </tr>
         {% endfor %}
     </tbody>

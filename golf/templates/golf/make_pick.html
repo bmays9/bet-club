@@ -1,10 +1,10 @@
-﻿{% extends "base.html" %}
-{% load static %}
+{% extends "page.html" %}
+{% block head_title %}Make your pick - BetClub{% endblock %}
+{% block pre %}{{ game.event.name }}, {{ game.group.name }}{% endblock %}
+{% block h1 %}Your pick, round {{ round_number }}{% endblock %}
 {% block content %}
 
-<div class="container mt-4">
-    <h2> Make Your Pick -- Round {{ round_number }}</h2>
-    <p class="text-muted">{{ game.event.name }} &middot; {{ game.group.name }}</p>
+<div>
 
     <div class="alert alert-warning d-flex justify-content-between align-items-center">
         <strong> Your slot closes at {{ closes_at|date:"H:i" }} GMT</strong>
@@ -18,8 +18,8 @@
     <form method="POST">
         {% csrf_token %}
         <div class="table-responsive">
-            <table class="table table-hover small-font">
-                <thead class="table-dark">
+            <table class="table table-hover">
+                <thead>
                     <tr>
                         <th>Select</th>
                         <th>Golfer</th>

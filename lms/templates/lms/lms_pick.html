@@ -1,145 +1,40 @@
-{% extends "base.html" %}
-{% load static %}
+{% extends "page.html" %}
+{% block head_title %}Make your pick - BetClub{% endblock %}
+{% block pre %}Last Man Standing, {{ game.get_league_display }}. {{ game.group.name }}, round {{ round.round_number }}{% endblock %}
+{% block h1 %}Pick one team to win{% endblock %}
+{% block side %}<p class="bc-actions"><a href="{% url 'lms_game_detail' game.id %}" class="btn btn-outline-secondary">Back</a></p>{% endblock %}
 {% block content %}
-
-<div class="container mt-4">
-
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <div>
-            <h3>{{ game.get_league_display }} &mdash; Round {{ round.round_number }}</h3>
-            <p class="text-muted mb-0 small">{{ game.group.name }} &middot; Pick one team to win</p>
-        </div>
-        <a href="{% url 'lms_game_detail' game.id %}" class="btn btn-outline-secondary btn-sm">Back</a>
-    </div>
-
-    {% if messages %}
-    {% for msg in messages %}
-    <div class="alert alert-{{ msg.tags }} alert-dismissible fade show" role="alert">
-        {{ msg }}
-        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-    </div>
-    {% endfor %}
-    {% endif %}
-
-    {% if round.auto_pick_team %}
-    <div class="alert alert-info small">
-        <strong>Auto-pick if you don't select:</strong> {{ round.auto_pick_team }}
-    </div>
-    {% endif %}
+<div class="bc-narrow">
+    {% if round.auto_pick_team %}<p>If you don't pick, you get <strong>{{ round.auto_pick_team }}</strong>.</p>{% endif %}
+    <p class="text-muted">Teams you have already used in this game: {% if used_teams %}{{ used_teams|join:", " }}{% else %}none yet{% endif %}.</p>
 
     <form method="post" novalidate>
         {% csrf_token %}
         <input type="hidden" name="team_name" id="selected-team-input">
-
-        <div class="table-responsive">
-            <table class="table table-hover small-font align-middle">
-                <thead class="table-dark">
-                    <tr>
-                        <th>Date</th>
-                        <th>Home</th>
-                        <th class="text-center">v</th>
-                        <th>Away</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for fixture in fixtures %}
-                    <tr>
-                        <td class="text-muted small" style="white-space:nowrap;">{{ fixture.date|date:"D d M H:i" }}</td>
-                        <td style="width:40%;">
-                            {% if fixture.home_team in used_teams %}
-                            <span class="text-muted d-flex align-items-center gap-1">
-                                {% if fixture.home_colour %}
-                                <span class="team-swatch" style="background:{{ fixture.home_colour }};border:1px solid rgba(0,0,0,0.15);"></span>
-                                {% endif %}
-                                {{ fixture.home_team }} <span class="badge bg-secondary">Used</span>
-                            </span>
-                            {% elif fixture.date <= now %}
-                            <span class="text-muted d-flex align-items-center gap-1">
-                                {% if fixture.home_colour %}
-                                <span class="team-swatch" style="background:{{ fixture.home_colour }};border:1px solid rgba(0,0,0,0.15);"></span>
-                                {% endif %}
-                                {{ fixture.home_team }} <span class="badge bg-dark">Started</span>
-                            </span>
-                            {% else %}
-                            <button type="button"
-                                    class="btn btn-outline-primary btn-sm team-btn"
-                                    data-team="{{ fixture.home_team }}"
-                                    style="border-left: 4px solid {{ fixture.home_colour|default:'#dee2e6' }};">
-                                {{ fixture.home_team }}
-                            </button>
-                            {% endif %}
-                        </td>
-                        <td class="text-center text-muted fixture-score-col">vs</td>
-                        <td style="width:40%;">
-                            {% if fixture.away_team in used_teams %}
-                            <span class="text-muted d-flex align-items-center gap-1">
-                                {% if fixture.away_colour %}
-                                <span class="team-swatch" style="background:{{ fixture.away_colour }};border:1px solid rgba(0,0,0,0.15);"></span>
-                                {% endif %}
-                                {{ fixture.away_team }} <span class="badge bg-secondary">Used</span>
-                            </span>
-                            {% elif fixture.date <= now %}
-                            <span class="text-muted d-flex align-items-center gap-1">
-                                {% if fixture.away_colour %}
-                                <span class="team-swatch" style="background:{{ fixture.away_colour }};border:1px solid rgba(0,0,0,0.15);"></span>
-                                {% endif %}
-                                {{ fixture.away_team }} <span class="badge bg-dark">Started</span>
-                            </span>
-                            {% else %}
-                            <button type="button"
-                                    class="btn btn-outline-primary btn-sm team-btn"
-                                    data-team="{{ fixture.away_team }}"
-                                    style="border-left: 4px solid {{ fixture.away_colour|default:'#dee2e6' }};">
-                                {{ fixture.away_team }}
-                            </button>
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+        {% for fixture in fixtures %}
+        <div class="lms-fixture">
+            <span class="fixture-when">{{ fixture.date|date:"D j M, H:i" }}</span>
+            {% include "lms/_pick_team.html" with team=fixture.home_team colour=fixture.home_colour date=fixture.date %}
+            {% include "lms/_pick_team.html" with team=fixture.away_team colour=fixture.away_colour date=fixture.date %}
         </div>
-
-        <div class="card mt-3 p-3">
-            <div class="d-flex align-items-center gap-3">
-                <div>
-                    <span class="text-muted">Selected:</span>
-                    <strong id="selected-label" class="text-primary ms-1">None</strong>
-                </div>
-                <button type="submit" id="submit-btn" class="btn btn-success" disabled>
-                    Confirm Pick
-                </button>
-            </div>
+        {% endfor %}
+        <div class="lms-confirm">
+            <span>Your pick: <strong id="selected-label">none yet</strong></span>
+            <button type="submit" id="submit-btn" class="btn btn-primary" disabled>Confirm pick</button>
         </div>
     </form>
-
-    <div class="mt-3 small text-muted">
-        <strong>Teams you have already used this game:</strong>
-        {% if used_teams %}
-        {{ used_teams|join:", " }}
-        {% else %}
-        None yet.
-        {% endif %}
-    </div>
-
 </div>
-
 <script>
-    document.querySelectorAll('.team-btn').forEach(btn => {
-        btn.addEventListener('click', function () {
-            const team = this.dataset.team;
-            document.getElementById('selected-team-input').value = team;
-            document.getElementById('selected-label').textContent = team;
+    document.querySelectorAll('.team-btn').forEach((btn, i, all) => {
+        btn.addEventListener('click', () => {
+            document.getElementById('selected-team-input').value = btn.dataset.team;
+            document.getElementById('selected-label').textContent = btn.dataset.team;
             document.getElementById('submit-btn').disabled = false;
-
-            document.querySelectorAll('.team-btn').forEach(b => b.classList.remove('btn-primary', 'active'));
-            document.querySelectorAll('.team-btn').forEach(b => b.classList.add('btn-outline-primary'));
-            this.classList.remove('btn-outline-primary');
-            this.classList.add('btn-primary', 'active');
+            all.forEach(other => {
+                other.classList.toggle('active', other === btn);
+                other.setAttribute('aria-pressed', other === btn);
+            });
         });
     });
 </script>
-
-
-
 {% endblock %}

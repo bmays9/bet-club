@@ -1,9 +1,11 @@
 {% extends "season/_season_base.html" %}
+{% block pre %}{{ selected_game.name|default:"Football season" }}{% endblock %}
+{% block h1 %}Monthly prizes{% endblock %}
 
 {% block season %}
 {% if months %}
 <section>
-    <h3>Monthly winners</h3>
+    <h2>Monthly winners</h2>
     <div class="season-months">
         {% for month in months %}
         <div class="{% if month.leaders %}season-now{% elif not month.awards %}season-later{% endif %}">
@@ -24,10 +26,10 @@
 {% endif %}
 
 {% if table %}
-<div class="season-narrow">
+<div class="bc-narrow">
     {% include "season/_form_table.html" with show_money=True %}
 </div>
-<p class="season-note">+ counts teams to win and handicap teams, &minus; counts teams to lose. PPG is points per game. Money is what the months already won are worth to each player, counting what they pay towards other winners. It is paid at the end of the season.</p>
+<p class="bc-note">+ counts teams to win and handicap teams, &minus; counts teams to lose. PPG is points per game. Money is what the months already won are worth to each player, counting what they pay towards other winners. It is paid at the end of the season.</p>
 {% elif selected_game %}
 <p>No scores yet this month.</p>
 {% else %}

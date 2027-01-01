@@ -1,9 +1,11 @@
-{% extends "base.html" %}
+{% extends "page.html" %}
+{% block head_title %}New Last Man Standing game - BetClub{% endblock %}
+{% block pre %}Last Man Standing{% endblock %}
+{% block h1 %}New game{% endblock %}
 {% block content %}
-<h2>Create New LMS Game</h2>
-<form method="post">
+<form method="post" class="bc-form">
     {% csrf_token %}
     {{ form.as_p }}
-    <button type="submit" class="btn btn-primary">Create Game</button>
+    <p class="bc-actions"><button type="submit" class="btn btn-primary">Create game</button><a class="btn btn-outline-secondary" href="{% url 'lms_dashboard' %}">Cancel</a></p>
 </form>
 {% endblock %}

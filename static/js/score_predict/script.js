@@ -77,8 +77,28 @@ document.addEventListener("DOMContentLoaded", function () {
     return valid;
   }
 
+  // How many picks are in, out of three for each league that has them
+  const progress = document.getElementById("sp-progress");
+  function showProgress() {
+    if (!progress) return;
+    let made = 0, needed = 0;
+    leagueBlocks.forEach(block => {
+      if ((parseInt(block.dataset.fixtureCount, 10) || 0) < 3) return;
+      needed += 3;
+      let filled = 0;
+      block.querySelectorAll(".fixture-item").forEach(item => {
+        const [home, away] = item.querySelectorAll(".score-input");
+        if (home && away && getFixtureResult(home.value, away.value)) filled++;
+      });
+      made += Math.min(filled, 3);
+    });
+    progress.querySelector("strong").textContent = `${made} of ${needed} picks made`;
+    progress.querySelector(".sp-bar > div").style.width = `${needed ? made / needed * 100 : 0}%`;
+  }
+
   function validateAll() {
     let allValid = true;
+    showProgress();
     leagueBlocks.forEach(block => {
       if (!validateLeague(block)) allValid = false;
     });

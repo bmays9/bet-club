@@ -1,11 +1,15 @@
+from datetime import timedelta
 from decimal import Decimal
 
 from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from groups.models import UserGroup
+from score_predict.models import Fixture, GameTemplate
 
+from .home import money_line, standing
 from .models import BankBalance, BankMessage, BankTransaction, BankTransactionBatch
 from .services import apply_batch, summarise_batch
 
@@ -124,3 +128,57 @@ class PayoutMessageTests(TestCase):
         self.assertContains(response, "Old one<br>Entry fee: £5.00")
         self.assertContains(response, "Old linked")
         self.assertNotContains(response, "payout-balances")
+
+
+class HomeTopTests(TestCase):
+    """The headline and the line of players at the top of the home page."""
+    def setUp(self):
+        self.users = [User.objects.create_user(name) for name in ("ann", "bob", "cat", "dan")]
+        self.group = UserGroup.objects.create(name="Test group", created_by=self.users[0])
+        self.group.members.add(*self.users)
+
+    def balances(self, *amounts):
+        return [
+            BankBalance(user=user, group=self.group, balance=Decimal(amount))
+            for user, amount in zip(self.users, amounts)
+        ]
+
+    def test_standing(self):
+        rows = self.balances(20, 5, 5, -30)
+        ann, bob, _, dan = self.users
+        self.assertEqual((standing(rows, ann)["place"], standing(rows, ann)["gap"]), (1, 15))
+        found = standing(rows, bob)
+        self.assertEqual((found["place"], found["tied"], found["rival"]), (2, True, "ann"))
+        self.assertEqual(standing(rows, dan)["gap"], 50)
+        self.assertIsNone(standing(rows[1:], ann))
+        self.assertNotIn("gap", standing(self.balances(0, 0), ann))
+
+    def test_circles_never_overlap_or_leave_the_line(self):
+        for amounts in ((0, 0, 0, 0), (100, 99, 98, -100), (1, 2, 3, 500), (-5, 5, -4, 4)):
+            line = money_line(self.balances(*amounts), self.users[0])
+            for key, count in (("x", 13), ("xs", 6)):
+                spots = [p[key] for p in line["players"]]
+                self.assertGreaterEqual(spots[0], 0)
+                self.assertLessEqual(spots[-1], 100)
+                for left, right in zip(spots, spots[1:]):
+                    self.assertGreaterEqual(right - left, 100 / count - 0.02, amounts)
+
+    def test_home_page_lists_games_waiting_for_the_player(self):
+        today = timezone.localdate()
+        period = GameTemplate.objects.create(
+            slug="SP1", week=1, start_date=today, end_date=today + timedelta(days=3),
+            game_type="weekend",
+        )
+        Fixture.objects.create(
+            fixture_id=1, league_id=17, league_short_name="EPL", gametemplate=period,
+            date=timezone.now() + timedelta(days=1), home_team="Home", away_team="Away",
+        )
+        for balance in self.balances(3, -3):
+            balance.save()
+        self.client.force_login(self.users[1])
+        response = self.client.get(reverse("index"), {"group": self.group.id})
+        self.assertContains(response, "You are 2nd, £6.00 behind ann")
+        self.assertEqual(
+            [(t["title"], t["waiting"]) for t in response.context["turns"]],
+            [("Score Predict", True)],
+        )

@@ -1,31 +1,24 @@
-{% extends "base.html" %}
-{% load static %}
+{% extends "page.html" %}
+{% load bank_money ui %}
+{% block head_title %}{{ group.name }} - BetClub{% endblock %}
+{% block h1 %}{{ group.name }}{% endblock %}
+{% block side %}<dl><div><dt>Access code, for friends to join</dt><dd>{{ group.access_code }}</dd></div></dl>{% endblock %}
 {% block content %}
-<!-- content starts here -->
-
-<h2 class="group-name">{{ group.name }}</h2>
-<h3>Money List</h3>
-
-<p>Access Code: {{ group.access_code }}</p>
-
-<table class="table table-hover money-list">
-  <thead>
-    <tr class="table-primary">
-      <th scope="col">User</th>
-      <th>Balance</th>
-    </tr>
-  </thead>
-  <tbody>
-    {% for record in balances %}
-      <tr class="table-light">
-        <td scope="row">{{ record.user.username }}</td>
-        <td>£{{ record.balance }}</td>
-      </tr>
-    {% empty %}
-      <tr><td colspan="2">No balances yet</td></tr>
-    {% endfor %}
-  </tbody>
-</table>
-
-<!-- content ends here -->
+<section class="bc-narrow">
+    <h2>Group balance</h2>
+    <table class="table">
+        <thead><tr><th>Player</th><th class="text-end">Balance</th></tr></thead>
+        <tbody>
+            {% for record in balances %}
+            <tr {% if record.user == user %}class="bc-me-row"{% endif %}>
+                <td>{% who record.user group user %}</td>
+                <td class="text-end fw-bold {% if record.balance %}{{ record.balance|money_class }}{% endif %}">{{ record.balance|gbp }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="2">No balances yet</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    <p><a class="btn btn-outline-secondary" href="{% url 'index' %}?group={{ group.id }}">Go to this group's home page</a></p>
+</section>
 {% endblock content %}

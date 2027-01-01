@@ -1,0 +1,21 @@
+{# Every player's pick in each round. Picks for hide_round stay hidden. #}
+{% load lms_tags ui %}
+<div class="table-responsive">
+    <table class="table mb-0">
+        <thead><tr><th>Player</th>{% for r in rounds %}{% if r.id != hide_round %}<th>Round {{ r.round_number }}</th>{% endif %}{% endfor %}</tr></thead>
+        <tbody>
+            {% for e in entries %}
+            <tr {% if e.user == request.user %}class="bc-me-row"{% endif %}>
+                <td>{% who e.user game.group %}</td>
+                {% for r in rounds %}{% if r.id != hide_round %}
+                <td class="text-nowrap">
+                    {% with round_picks=picks_by_entry_and_round|get_item:e.id %}{% with pick=round_picks|get_item:r.id %}
+                    {% if pick %}{% include "lms/_result.html" with result=pick.result %} {{ pick.team_name }}{% else %}<span class="text-muted">-</span>{% endif %}
+                    {% endwith %}{% endwith %}
+                </td>
+                {% endif %}{% endfor %}
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>

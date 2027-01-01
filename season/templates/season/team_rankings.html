@@ -1,4 +1,6 @@
 {% extends "season/_season_base.html" %}
+{% block pre %}{{ selected_game.name|default:"Football season" }}{% endblock %}
+{% block h1 %}Teams to win and lose{% endblock %}
 
 {% block season %}
 {% if teams or teams_to_lose %}
@@ -6,8 +8,8 @@
     {% include "season/_team_list.html" with title="Teams to win" teams=teams id="win" %}
     {% include "season/_team_list.html" with title="Teams to lose" teams=teams_to_lose id="lose" %}
 </div>
-<p class="season-note">W = to win, H = handicap, L = to lose. Handicap teams include their handicap for the games played so far. Points of Premier League teams to win and to lose are scaled up from 38 games to 46, so they compare with the other leagues.</p>
-<p class="season-note">As of: {{ latest_time|date:"j M Y H:i" }}</p>
+<p class="bc-note">W = to win, H = handicap, L = to lose. Handicap teams include their handicap for the games played so far. Points of Premier League teams to win and to lose are scaled up from 38 games to 46, so they compare with the other leagues.</p>
+<p class="bc-note">As of: {{ latest_time|date:"j M Y H:i" }}</p>
 {% else %}
 <p>No picks available yet.</p>
 {% endif %}

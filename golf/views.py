@@ -656,7 +656,7 @@ def leaderboard_view(request, game_id):
         or GolferScore.objects.filter(event=event).exists()
     )
 
-    all_picks = list(DraftPick.objects.filter(game=game))
+    all_picks = list(DraftPick.objects.filter(game=game).select_related("game_entry__user"))
 
     # Same standings that settlement uses, so the page and the payout agree
     player_rows = build_standings(game)
@@ -712,7 +712,6 @@ def leaderboard_view(request, game_id):
             p.golfer_id for p in all_picks
             if p.game_entry_id == user_entry.id
         }
-    all_picked_ids = {p.golfer_id for p in all_picks}
 
     return render(request, "golf/leaderboard.html", {
         "game": game,
@@ -722,7 +721,7 @@ def leaderboard_view(request, game_id):
         "event_leaderboard": event_leaderboard,
         "tournament_started": tournament_started,
         "user_pick_golfer_ids": user_pick_golfer_ids,
-        "all_picked_ids": all_picked_ids,
+        "picked_by": {p.golfer_id: p.game_entry.user for p in all_picks},
         "main_pot": game.total_main_pot,
         "secondary_pot": get_secondary_pot(game, sum(r["fines"] for r in player_rows)),
         "pot_info": describe_pot_for_game(game, request.user),
