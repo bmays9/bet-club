@@ -2,6 +2,7 @@
 // Pointing at a week shows everyone's points; tapping a player picks them out.
 (function () {
     const data = JSON.parse(document.getElementById('history-data').textContent);
+    const decimals = data.decimals ?? 2;
     const box = document.getElementById('places-chart');
     const NS = 'http://www.w3.org/2000/svg';
     const ROW = 34;       // height of a place
@@ -115,7 +116,7 @@
                 const row = document.createElement('div');
                 const points = document.createElement('span');
                 row.className = `player-${p.colour}`;
-                points.textContent = p.points[weeks[k]].toFixed(2);
+                points.textContent = p.points[weeks[k]].toFixed(decimals);
                 row.append(document.createElement('i'), `${p.places[weeks[k]]}. ${p.name}`, points);
                 tip.appendChild(row);
             });
@@ -147,7 +148,7 @@
         const row = table.insertRow();
         row.insertCell().textContent = data.dates[i];
         row.cells[0].className = 'text-start';
-        data.players.forEach(p => { row.insertCell().textContent = p.points[i].toFixed(2); });
+        data.players.forEach(p => { row.insertCell().textContent = p.points[i].toFixed(decimals); });
     }
 
     let width = 0;

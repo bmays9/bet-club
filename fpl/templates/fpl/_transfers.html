@@ -1,0 +1,13 @@
+<table class="season-table table table-sm table-bordered fpl-transfers">
+    <thead><tr><th>GW</th><th class="text-start">Player</th><th class="text-start">In</th><th class="text-start">Out</th></tr></thead>
+    <tbody>
+        {% for row in rows %}
+        <tr>
+            <td>{{ row.event }}</td>
+            <td class="text-start">{% include "fpl/_player.html" with team=row.team colour=row.colour %}</td>
+            <td class="text-start">{% for t in row.moves %}<div>{{ t.player_in }}</div>{% endfor %}</td>
+            <td class="text-start">{% for t in row.moves %}<div>{{ t.player_out }}</div>{% endfor %}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>

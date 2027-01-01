@@ -28,6 +28,7 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("accounts/", include("allauth.urls")),
     path("bank/", include("bank.urls")),
+    path("fantasy/", include("fpl.urls")),
     path("golf/", include("golf.urls")),
     path('groups/', include('groups.urls')),
     path("horses/", include("game_horse.urls")),

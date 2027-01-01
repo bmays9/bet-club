@@ -2077,3 +2077,32 @@ a.ladder-chip:hover .season-name,
         font-size: 0.68rem;
     }
 }
+
+
+/* ============================================================
+   FANTASY PREMIER LEAGUE (shares the season game's styles)
+   ============================================================ */
+
+.fpl-team {
+    font-size: 0.72rem;
+    font-weight: 400;
+    color: #5b6b75;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fpl-transfers {
+    max-width: 44rem;
+    vertical-align: top;
+}
+
+@media (max-width: 575.98px) {
+    .fpl-wide {
+        display: none;
+    }
+
+    .season-page .season-table > thead > tr > .fpl-wrap {
+        white-space: normal;
+    }
+}
