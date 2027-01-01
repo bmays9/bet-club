@@ -193,10 +193,10 @@
         };
         return `<aside class="slip"><h2>Bet slip</h2>${people().length > 1 && !shut ? `<p class="line" style="margin:10px 0 0">${silk(me().name, 28)}<b>${esc(me().name)} to bet</b></p>` : ''}${on.map((b) => `<p style="margin-top:10px">${esc(b.player)}: ${b.kind === 'multiple' ? `multiple still going, needs ${pick(b.legs.find((x) => x.race === ui.race).id, b.legs.find((x) => x.race === ui.race).k)} to win this` : bet({ ...b, kind: 'early' }) + (f.some((h) => h.id === b.id) ? '' : ', which is not running, so the stake is lost')}.</p>`).join('')}${shut ? `<p style="margin-top:10px">${own ? bet(own) + '.' + legs(own) : 'Betting is closed.'}</p>` : s == null ? `<p style="margin-top:8px">Pick a horse's odds to bet. One bet a race, up to ${gbp(max)}. You keep the odds you take, and a bet can't be changed.</p><button class="alt" id="pass" style="margin-top:12px">No bet</button>` : choosing()}<p style="margin-top:12px"><b>${all} bet${all === 1 ? '' : 's'} placed${shut ? '' : ' so far'}.</b> ${all ? 'You can see who backed what once the race starts.' : ''}</p><p class="mute">The stables bet in a random order. Money on a horse shortens its odds (&#9660;) and the others drift (&#9650;). Stables know their own horses better than the form shows, so a big move can be a clue.</p><p class="mute" style="margin-top:12px">${pl < 2 ? 'No each way with this few runners.' : `Each way pays ${pl} places at 1/${fr} of the odds.`} A forecast or multiple can return up to ${gbp(HR.TOP)}.</p></aside>`;
     }
-    // Early prices for the Class 1 races still to come, worked out once a meeting.
+    // Early prices for the big races at the next few meetings, worked out once a meeting.
     // `on` is the race being bet on, and `pick` the horse
     function early() {
-        const key = 'all-' + g.season + '-' + g.m;
+        const key = 'four-' + g.season + '-' + g.m;
         if (ui.em?.key !== key) ui.em = { key, mks: g.earlyMarkets(), on: null, pick: null, who: 0 };
         const { mks, on, pick: k, who: w } = ui.em,
             p = people()[w];
@@ -204,7 +204,7 @@
             const { r, m } = mk,
                 bets = g.early.filter((b) => b.m === m && b.race === r.i),
                 away = m - g.m;
-            return `<details class="early" data-j="${j}" ${on === j ? 'open' : ''}><summary>${esc(r.name)} <small>${DIST[r.d]} at ${esc(D.meetings[m])}, ${away > 1 ? `in ${away} meetings` : 'next meeting'}${bets.length ? `, ${bets.length} early bet${bets.length > 1 ? 's' : ''}` : ''}</small></summary>${bets.map((b) => `<p><b>${esc(b.player)}:</b> ${bet({ ...b, kind: 'early' })}.</p>`).join('')}${who('data-ewho', w)}${
+            return `<details class="early" data-j="${j}" ${on === j ? 'open' : ''}><summary>${esc(r.name)} <small>${cls(r.cls)}, ${DIST[r.d]} at ${esc(D.meetings[m])}, ${away > 1 ? `in ${away} meetings` : 'next meeting'}${bets.length ? `, ${bets.length} early bet${bets.length > 1 ? 's' : ''}` : ''}</small></summary>${bets.map((b) => `<p><b>${esc(b.player)}:</b> ${bet({ ...b, kind: 'early' })}.</p>`).join('')}${who('data-ewho', w)}${
                 bets.some((b) => b.player === p.name)
                     ? ''
                     : `<div class="add">${mk.ids
@@ -217,11 +217,11 @@
                           )
                           .join(
                               '',
-                          )}</div>${on !== j || k == null ? '' : `<p><b>${esc(hs(mk.ids[k]).name)}</b> at ${price(mk.odds[k])}</p>${stakeBox(STAKE[1], 'ebet')}`}`
+                          )}</div>${on !== j || k == null ? '' : `<p><b>${esc(hs(mk.ids[k]).name)}</b> at ${price(mk.odds[k])}</p>${stakeBox(STAKE[r.cls], 'ebet')}`}`
             }</details>`;
         };
         return mks.length
-            ? `<h2 style="margin-top:28px">Early prices</h2><p class="mute">Bet now on any Class 1 race still to come this season, one bet on each, often at longer odds than on the day. If the horse doesn't run, the stake is lost. Open a race to see the odds.</p>${mks.map(tile).join('')}`
+            ? `<h2 style="margin-top:28px">Early prices</h2><p class="mute">Betting on Class 1 and 2 races opens four meetings ahead, with one bet on each, often at longer odds than on the day. If the horse doesn't run, the stake is lost. Open a race to see the odds.</p>${mks.map(tile).join('')}`
             : '';
     }
     const kind = (d) => (d >= HR.JUMPS ? 'jumps' : 'flat');
@@ -918,7 +918,7 @@
     const placeEarly = () => {
         const e = ui.em,
             p = people()[e.who],
-            s = stakeFor(p, STAKE[1]);
+            s = stakeFor(p, STAKE[e.mks[e.on].r.cls]);
         if (typeof s === 'string') return s;
         g.betEarly(p.name, e.mks[e.on], e.pick, s);
         e.pick = null;

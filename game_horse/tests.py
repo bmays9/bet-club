@@ -73,7 +73,7 @@ class HorseGameTests(TestCase):
 
     def test_new_game_needs_a_person_and_different_names(self):
         self.assertContains(self.new_game(human_0=""), "At least one stable")
-        self.assertContains(self.new_game(stable_1="YOUR STABLE"), "different name")
+        self.assertContains(self.new_game(stable_1="BET CLUB RACING"), "different name")
         self.assertFalse(HorseGame.objects.filter(name="Winter").exists())
 
     def test_silks_are_chosen_for_each_stable(self):

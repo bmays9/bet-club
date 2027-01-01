@@ -59,7 +59,7 @@
         TOP = 100000, // the most a forecast or a multiple can return
         EARLYOVER = 1.25, // the bookmaker's margin on them, higher because so much can change
         WIDE = 1.5, // and how much less sure the form is that far ahead
-        EARLY = 4, // early prices open after this many meetings in a game's first season
+        EARLY = 4, // early prices open this many meetings before a Class 1 or 2 race
         MOVE = 0.5, // how far the biggest bet allowed moves the odds
         CLASS_MAX = { 4: 104, 3: 999, 2: 999, 1: 999 },
         CLASS_MIN = { 1: 84, 2: 82 },
@@ -351,7 +351,7 @@
             this.fresh = [];
             this.nextId = 1;
             this.retired = [];
-            this.early = []; // early bets on Class 1 races still to come
+            this.early = []; // early bets on big races still to come
             this.winners = []; // every Class 1 and 2 winner: season, meeting, distance, horse id, name, stable
             this.horses = [];
             for (const p of this.players)
@@ -578,14 +578,13 @@
             const halves = Math.round(k * 2);
             return k < 10 && halves % 2 ? [halves, 2] : [Math.round(halves / 2), 1];
         }
-        // Early prices for every Class 1 race still to come this season. They allow for how often a computer
-        // stable leaves a horse out by then, which is more often for its lesser ones and for a longer wait.
-        // A player decides, so gets no such allowance. The first season waits until enough horses have raced.
+        // Early prices for the Class 1 and 2 races at the next few meetings. They allow for how often a
+        // computer stable leaves a horse out by then, which is more often for its lesser ones and for a longer
+        // wait. A player decides, so gets no such allowance.
         earlyMarkets() {
-            if (this.season === 1 && this.m < EARLY) return [];
             const out = [];
-            for (let m = this.m + 1; m < 16; m++)
-                for (const r of this.races(m)) if (r.cls === 1) out.push(this.earlyMarket(m, r));
+            for (let m = this.m + 1; m < 16 && m <= this.m + EARLY; m++)
+                for (const r of this.races(m)) if (r.cls < 3) out.push(this.earlyMarket(m, r));
             return out.filter(Boolean);
         }
         earlyMarket(m, r) {
@@ -805,7 +804,7 @@
                 : bet;
         }
         endMeeting() {
-            // a Class 1 race that could not be run gives its early bets back
+            // a big race that could not be run gives its early bets back
             for (const b of this.early.filter((x) => x.m === this.m)) {
                 const p = this.players.find((x) => x.name === b.player);
                 p.balance += b.stake;
