@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{# A page with its heading on the blue band: pre, h1, side and below fill it #}
+{% block hero %}
+<section class="bc-hero">
+  <div class="bc-wrap">
+    <div class="bc-hero-row">
+      <div class="bc-hero-main">
+        <p class="bc-pre">{% block pre %}{% endblock %}</p>
+        <h1>{% block h1 %}{% endblock %}</h1>
+      </div>
+      {% block side %}{% endblock %}
+    </div>
+    {% block below %}{% endblock %}
+  </div>
+</section>
+{% endblock hero %}

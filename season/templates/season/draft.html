@@ -1,25 +1,19 @@
-{% extends "base.html" %}
+{% extends "page.html" %}
 {% load dict_extras %}
+{% block head_title %}Season draft - BetClub{% endblock %}
+{% block extra_head %}{% if current_slot and not is_my_turn %}<meta http-equiv="refresh" content="60">{% endif %}{% endblock %}
+{% block pre %}{{ game.name }}{% endblock %}
+{% block h1 %}{% if is_my_turn %}Your turn to pick{% elif current_slot %}Waiting for {{ current_slot.player_game.user.username }}{% else %}Draft complete{% endif %}{% endblock %}
+{% block side %}<a class="btn btn-outline-secondary" href="{% url 'season_overall' %}?group={{ game.group_id }}">Back</a>{% endblock %}
 {% block content %}
-<div class="container mt-3">
-
-    <div class="d-flex justify-content-between align-items-center mb-2">
-        <h3 class="mb-0">{{ game.name }} &mdash; Draft</h3>
-        <a href="{% url 'season_overall' %}" class="btn btn-outline-secondary btn-sm">Back</a>
-    </div>
-
-    {% if messages %}
-    {% for msg in messages %}
-    <div class="alert alert-{{ msg.tags }} py-2">{{ msg }}</div>
-    {% endfor %}
-    {% endif %}
+<div>
 
     <!-- My Picks Summary -->
     <div class="card mb-3">
         <div class="card-header fw-bold">My Picks</div>
         <div class="card-body p-0">
-            <table class="table table-sm mb-0 text-center small-font">
-                <thead class="table-light">
+            <table class="table table-sm mb-0 text-center">
+                <thead>
                     <tr>
                         <th class="text-start">League</th>
                         <th>Win</th>
@@ -88,11 +82,9 @@
             {% endif %}
         </div>
         <div class="card-body p-2">
-            {% if not is_my_turn %}
+            {% if current_slot and not is_my_turn %}
             <div class="alert alert-info py-1 px-2 small mb-2">
-                <i class="bi bi-arrow-clockwise"></i>
-                Auto-refreshing every 60 seconds&hellip;
-                <span id="refresh-countdown" class="fw-bold ms-1">10</span>s
+                This page updates every 60 seconds.
             </div>
             {% endif %}
             {% if current_slot %}
@@ -115,14 +107,14 @@
                 {% if do.player_game == current_slot.player_game %}
                 <span class="badge bg-success">{{ do.position }}. {{ do.player_game.user.username }}</span>
                 {% else %}
-                <span class="badge bg-light text-dark border">{{ do.position }}. {{ do.player_game.user.username }}</span>
+                <span class="badge bg-secondary">{{ do.position }}. {{ do.player_game.user.username }}</span>
                 {% endif %}
                 {% endfor %}
             </div>
 
             <!-- Recent picks feed -->
             {% if completed_slots %}
-            <div class="border rounded p-2 bg-light" style="max-height:150px;overflow-y:auto;">
+            <div class="border rounded p-2" style="max-height:150px;overflow-y:auto;">
                 <div class="small text-muted mb-1">Recent picks:</div>
                 {% for item in completed_slots %}
                 <div class="small">
@@ -134,7 +126,7 @@
                     {% elif item.pick.pick_type == "lose" %}
                     <span class="text-danger fw-bold">{{ item.pick.team.name }}</span> to LOSE
                     {% else %}
-                    <span class="fw-bold" style="color:#087990;">{{ item.pick.team.name }}</span> HANDICAP
+                    <span class="fw-bold text-info">{{ item.pick.team.name }}</span> HANDICAP
                     {% endif %}
                     <span class="text-muted">({{ item.slot.game_league.league.name }})</span>
                     {% else %}
@@ -154,8 +146,8 @@
             {{ lt.league.name }}
         </div>
         <div class="table-responsive">
-            <table class="table table-sm mb-0 small-font">
-                <thead class="table-light">
+            <table class="table table-sm mb-0">
+                <thead>
                     <tr>
                         <th>Team</th>
                         <th class="text-center">Hcp</th>
@@ -198,7 +190,7 @@
                             {% endif %}
                         </td>
                         {% if is_my_turn %}
-                        <td class="text-center">
+                        <td class="text-center text-nowrap">
                             {% if draft_phase == "win_lose" %}
                             {% if t.avail_for_win %}
                             <button type="button" class="btn btn-success btn-sm py-0"
@@ -295,19 +287,6 @@ document.addEventListener("DOMContentLoaded", function() {
             html: false,
         });
     });
-
-    // Auto-refresh when it's not the current user's turn
-    // Stops refreshing when the modal is open (user is mid-pick)
-    var isMyTurn = {{ is_my_turn|yesno:"true,false" }};
-    var modalOpen = false;
-
-    document.getElementById("pickModal").addEventListener("show.bs.modal", function() {
-        modalOpen = true;
-    });
-    document.getElementById("pickModal").addEventListener("hidden.bs.modal", function() {
-        modalOpen = false;
-    });
-
 
 });
 </script>

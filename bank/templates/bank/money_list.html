@@ -1,330 +1,229 @@
-{% extends "base.html" %}
-{% load static %}
-{% load bank_money %}
+{% extends "page.html" %}
+{% load bank_money ui dict_extras %}
+
+{% block h1 %}{% if not selected_group %}Welcome to BetClub{% elif not standing %}{{ selected_group.name }}{% elif standing.alone %}You're the first one here{% elif standing.place == 1 and standing.tied %}You're level at the top{% elif standing.place == 1 %}You are 1st, {{ standing.gap|gbp }} ahead of {{ standing.rival }}{% else %}You are {% if standing.tied %}joint {% endif %}{{ standing.place|ordinal }}, {{ standing.gap|gbp }} behind {{ standing.rival }}{% endif %}{% endblock %}
+
+{% block below %}
+{% if line %}
+<div class="bc-line">
+    <div style="--n: {{ line.players|length }}">
+        {% if line.zero is not None %}<div class="bc-zero d-none d-sm-block" style="--x: {{ line.zero }}%"><span>&pound;0</span></div>{% endif %}
+        {% if line.zero_phone is not None %}<div class="bc-zero d-sm-none" style="--xs: {{ line.zero_phone }}%"><span>&pound;0</span></div>{% endif %}
+        {% for player in line.players %}
+        <div class="bc-stop {% if player.me %}bc-own{% endif %}" style="--x: {{ player.x }}%; --xs: {{ player.xs }}%">
+            <span class="bc-name">{% if player.me %}You{% else %}{{ player.user.username }}{% endif %}</span>
+            {% avatar player.user selected_group %}
+            <span class="bc-amount">{{ player.balance|gbp }}</span>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
 {% block content %}
+{% if not selected_group %}
+<div class="bc-text">
+    <p>You aren't in a group yet. Start one for your friends, or join one with its access code.</p>
+    <p class="bc-actions"><a class="btn btn-primary" href="{% url 'create_group' %}">Create a group</a><a class="btn btn-outline-secondary" href="{% url 'join_group' %}">Join a group</a></p>
+</div>
+{% else %}
+<div class="bc-stack">
 
-<div class="container mt-4">
-    {% if user.is_authenticated %}
-
-    <!-- Group selector -->
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <h2>Money List</h2>
-        <form method="get" class="d-flex align-items-center gap-2">
-            <label for="group-select" class="text-muted small mb-0">Group:</label>
-            <select name="group" id="group-select"
-                    class="form-select form-select-sm w-auto"
-                    onchange="this.form.submit()">
-                {% for group in user_groups %}
-                {% if selected_group and group.id == selected_group.id %}
-                <option value="{{ group.id }}" selected>{{ group.name }}</option>
-                {% else %}
-                <option value="{{ group.id }}">{{ group.name }}</option>
-                {% endif %}
-                {% endfor %}
-            </select>
-        </form>
-    </div>
-
-    {% if messages %}
-    {% for msg in messages %}
-    <div class="alert alert-{{ msg.tags }} alert-dismissible fade show">
-        {{ msg }}<button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-    </div>
-    {% endfor %}
-    {% endif %}
-
-    <!-- ============================================================
-         PENDING PAYMENT ALERTS (most urgent - shown first)
-    ============================================================ -->
-    {% if pending_incoming %}
-    <div class="card border-warning mb-3">
-        <div class="card-header bg-warning text-dark fw-bold">
-            Payments awaiting your confirmation
-        </div>
-        <div class="card-body p-0">
-            {% for payment in pending_incoming %}
-            <div class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom">
-                <div>
-                    <strong>{{ payment.payer.username }}</strong> says they paid you
-                    <strong>&pound;{{ payment.amount }}</strong>
-                    {% if payment.note %}
-                    <span class="text-muted small">&mdash; {{ payment.note }}</span>
-                    {% endif %}
-                    <div class="text-muted small">{{ payment.created_at|date:"M d, H:i" }}</div>
-                </div>
-                <div class="d-flex gap-2">
-                    <form method="post" action="{% url 'confirm_payment' payment.id %}">
-                        {% csrf_token %}
-                        <input type="hidden" name="action" value="confirm">
-                        <button type="submit" class="btn btn-success btn-sm">Confirm</button>
-                    </form>
-                    <form method="post" action="{% url 'confirm_payment' payment.id %}">
-                        {% csrf_token %}
-                        <input type="hidden" name="action" value="reject">
-                        <button type="submit" class="btn btn-outline-danger btn-sm">Reject</button>
-                    </form>
-                </div>
+    {% if pending_incoming or pending_outgoing %}
+    <div class="d-grid gap-3">
+        {% for payment in pending_incoming %}
+        <section class="bc-call">
+            <div>
+                <h2>{{ payment.payer.username }} says they paid you {{ payment.amount|gbp }}</h2>
+                <p>{% if payment.note %}{{ payment.note }}. {% endif %}Sent {{ payment.created_at|date:"j M, H:i" }}. Balances change once you confirm.</p>
             </div>
-            {% endfor %}
-        </div>
-    </div>
-    {% endif %}
-
-    {% if pending_outgoing %}
-    <div class="card border-info mb-3">
-        <div class="card-header text-muted small fw-bold">
-            Payments you made awaiting confirmation
-        </div>
-        <div class="card-body p-0">
-            {% for payment in pending_outgoing %}
-            <div class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom">
-                <div>
-                    Waiting for <strong>{{ payment.receiver.username }}</strong>
-                    to confirm &pound;{{ payment.amount }}
-                    {% if payment.note %}
-                    <span class="text-muted small">&mdash; {{ payment.note }}</span>
-                    {% endif %}
-                    <div class="text-muted small">{{ payment.created_at|date:"M d, H:i" }}</div>
-                </div>
-                <form method="post" action="{% url 'cancel_payment' payment.id %}">
+            <div class="bc-actions">
+                <form method="post" action="{% url 'confirm_payment' payment.id %}">
                     {% csrf_token %}
-                    <button type="submit" class="btn btn-outline-secondary btn-sm">Cancel</button>
+                    <input type="hidden" name="action" value="reject">
+                    <button type="submit" class="btn btn-outline-danger">Reject</button>
+                </form>
+                <form method="post" action="{% url 'confirm_payment' payment.id %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="confirm">
+                    <button type="submit" class="btn btn-primary">Confirm</button>
                 </form>
             </div>
-            {% endfor %}
-        </div>
-    </div>
-    {% endif %}
-
-    <!-- ============================================================
-         LEADERBOARD (visible to all group members)
-    ============================================================ -->
-    <h5>Group Balance</h5>
-    {% if balances %}
-    <div class="table-responsive mb-4">
-        <table class="table table-sm table-striped table-hover">
-            <thead class="table-dark">
-                <tr>
-                    <th>Pos</th>
-                    <th>Player</th>
-                    <th class="text-end">Balance</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for balance in balances %}
-                {% if balance.user == user %}
-                <tr class="table-info">
-                    {% else %}
-                <tr>
-                    {% endif %}
-                    <td>{{ forloop.counter }}</td>
-                    <td>
-                        {{ balance.user.username }}
-                        {% if balance.user == user %}
-                        <span class="badge bg-primary ms-1">You</span>
-                        {% endif %}
-                    </td>
-                    <td class="text-end fw-bold text-nowrap">
-                        {% if balance.balance >= 0 %}
-                        <span class="text-success">&pound;{{ balance.balance|floatformat:2 }}</span>
-                        {% else %}
-                        <span class="text-danger">-&pound;{{ balance.balance|floatformat:2|slice:"1:" }}</span>
-                        {% endif %}
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-            {% if golf_pots %}
-            <tfoot class="golf-pots">
-                {% for pot in golf_pots %}
-                <tr>
-                    <td>⛳</td>
-                    <td>
-                        <a href="{% url 'golf_pots' %}?group={{ selected_group.id }}" class="fw-bold">{{ pot.name }}</a>
-                        <div class="text-muted small">
-                            {% if pot.current_game %}
-                            Up for grabs in <a href="{% url 'golf_game_detail' pot.current_game.id %}">{{ pot.current_game.event.name }}</a>
-                            {% else %}
-                            Golf fines held for a later tournament
-                            {% endif %}
-                        </div>
-                    </td>
-                    <td class="text-end fw-bold text-nowrap">{{ pot.balance|gbp }}</td>
-                </tr>
-                {% endfor %}
-            </tfoot>
-            {% endif %}
-        </table>
-    </div>
-    {% else %}
-    <p class="text-muted">No balances yet.</p>
-    {% endif %}
-
-    <!-- ============================================================
-         MY P&L BREAKDOWN (private - only user sees their own)
-    ============================================================ -->
-    {% if my_pnl %}
-    <div class="card mb-4">
-        <div class="card-header d-flex justify-content-between align-items-center">
-            <strong>My P&amp;L Breakdown</strong>
-            <span class="text-muted small">Settled transactions only</span>
-        </div>
-        <div class="card-body p-0">
-            <table class="table table-sm mb-0">
-                <thead class="table-light">
-                    <tr>
-                        <th>Game</th>
-                        <th class="text-end">Won</th>
-                        <th class="text-end">Paid In</th>
-                        <th class="text-end">Net P&amp;L</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for game_name, data in my_pnl.items %}
-                    {% if game_name == "Season" %}
-                    <tr class="text-muted">
-                        <td>Season</td>
-                        <td class="text-end">-</td>
-                        <td class="text-end">-</td>
-                        <td class="text-end"><span class="text-muted small">Coming soon</span></td>
-                    </tr>
-                    {% elif game_name == "Cash" %}
-                    <tr>
-                        <td>Cash (paid / received)</td>
-                        <td class="text-end text-success">&pound;{{ data.credits|floatformat:2 }}</td>
-                        <td class="text-end text-danger">&pound;{{ data.debits|floatformat:2 }}</td>
-                        <td class="text-end fw-bold">
-                            {% if data.net >= 0 %}
-                            <span class="text-success">+&pound;{{ data.net|floatformat:2 }}</span>
-                            {% else %}
-                            <span class="text-danger">-&pound;{{ data.net|floatformat:2|slice:"1:" }}</span>
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% else %}
-                    <tr>
-                        <td>{{ game_name }}</td>
-                        <td class="text-end text-success">&pound;{{ data.credits|floatformat:2 }}</td>
-                        <td class="text-end text-danger">&pound;{{ data.debits|floatformat:2 }}</td>
-                        <td class="text-end fw-bold">
-                            {% if data.net >= 0 %}
-                            <span class="text-success">+&pound;{{ data.net|floatformat:2 }}</span>
-                            {% else %}
-                            <span class="text-danger">-&pound;{{ data.net|floatformat:2|slice:"1:" }}</span>
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% endif %}
-                    {% endfor %}
-                </tbody>
-                <tfoot class="table-dark">
-                    <tr>
-                        <td><strong>Total</strong></td>
-                        <td class="text-end" colspan="2"></td>
-                        <td class="text-end fw-bold">
-                            {% if my_balance %}
-                            {% if my_balance.balance >= 0 %}
-                            <span class="text-success">+&pound;{{ my_balance.balance|floatformat:2 }}</span>
-                            {% else %}
-                            <span class="text-danger">-&pound;{{ my_balance.balance|floatformat:2|slice:"1:" }}</span>
-                            {% endif %}
-                            {% endif %}
-                        </td>
-                    </tr>
-                </tfoot>
-            </table>
-        </div>
-    </div>
-    {% endif %}
-
-    <!-- ============================================================
-         RECENT ACTIVITY
-    ============================================================ -->
-    {% if player_messages %}
-    <h5 class="mt-3">Latest News</h5>
-    <div class="table-responsive mb-3">
-        <table class="table table-hover table-sm small-font">
-            <tbody>
-                {% for update in player_messages %}
-                <tr>
-                    <td class="text-muted" style="width:100px;">{{ update.created_at|date:"M d H:i" }}</td>
-                    <td>
-                        {% if update.link %}
-                        <a href="{{ update.get_link }}" class="text-decoration-none">{{ update.message }}</a>
-                        {% else %}
-                        {{ update.message }}
-                        {% endif %}
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-    {% endif %}
-
-    {% if bank_messages %}
-    <h5>Recent Transactions</h5>
-    <div class="list-group small-font mb-4">
-        {% for msg in bank_messages %}
-        <div class="list-group-item">
-            {% if msg.summary %}
-            {% include "bank/_payout_message.html" with summary=msg.summary %}
-            {% else %}
-            <div class="text-muted small">{{ msg.created_at|date:"M d, Y H:i" }}</div>
-            <div>{{ msg.message|linebreaksbr }}</div>
-            {% endif %}
-        </div>
+        </section>
+        {% endfor %}
+        {% for payment in pending_outgoing %}
+        <section class="bc-call bc-calm">
+            <div>
+                Waiting for <strong>{{ payment.receiver.username }}</strong> to confirm your payment of <strong>{{ payment.amount|gbp }}</strong>{% if payment.note %} ({{ payment.note }}){% endif %}, sent {{ payment.created_at|date:"j M, H:i" }}.
+            </div>
+            <form method="post" action="{% url 'cancel_payment' payment.id %}">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-sm btn-outline-secondary">Cancel payment</button>
+            </form>
+        </section>
         {% endfor %}
     </div>
     {% endif %}
 
-    <!-- ============================================================
-         MAKE A PAYMENT
-    ============================================================ -->
-    {% if group_members %}
-    <div class="card mb-4">
-        <div class="card-header fw-bold">Make a Payment</div>
-        <div class="card-body">
-            <p class="text-muted small mb-3">
-                Record a real-world cash payment to another player.
-                Their balance will update once they confirm receipt.
-            </p>
-            <form method="post" action="{% url 'make_payment' %}" class="row g-2 align-items-end">
-                {% csrf_token %}
-                <input type="hidden" name="group_id" value="{{ selected_group.id }}">
-                <div class="col-md-4">
-                    <label class="form-label small">Pay to:</label>
-                    <select name="receiver_id" class="form-select form-select-sm">
-                        {% for member in group_members %}
-                        <option value="{{ member.id }}">{{ member.username }}</option>
+    <div class="bc-two bc-home">
+        <div class="bc-stack">
+            <section class="home-turns">
+                <h2>{% if turns.0.waiting %}Your turn{% elif turns %}On now{% else %}Your turn{% endif %}</h2>
+                {% if turns %}
+                <div class="bc-rows">
+                    {% for turn in turns %}
+                    <div>
+                        {% include "ui/icon.html" with name=turn.icon %}
+                        <div class="bc-grow"><strong>{{ turn.title }}</strong><small>{{ turn.detail }}</small></div>
+                        <a class="btn btn-sm {% if turn.waiting %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="{{ turn.url }}">{{ turn.button }}</a>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <p class="text-muted mb-0">Nothing is waiting for you.</p>
+                {% endif %}
+            </section>
+
+            <!-- Only the player sees their own -->
+            {% if my_pnl %}
+            <section class="home-pnl">
+                <div class="bc-head"><h2>My profit and loss</h2><span>Settled only</span></div>
+                <table class="table mb-0">
+                    <thead>
+                        <tr><th>Game</th><th class="text-end">Won</th><th class="text-end">Paid in</th><th class="text-end">Net</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for game_name, data in my_pnl.items %}
+                        {% if game_name == "Season" %}
+                        <tr class="text-muted"><td>Season</td><td class="text-end">-</td><td class="text-end">-</td><td class="text-end">Coming soon</td></tr>
+                        {% else %}
+                        <tr>
+                            <td>{% if game_name == "Cash" %}Cash (paid / received){% elif game_name == "LMS" %}Last Man Standing{% else %}{{ game_name }}{% endif %}</td>
+                            <td class="text-end">{{ data.credits|gbp }}</td>
+                            <td class="text-end">{{ data.debits|gbp }}</td>
+                            <td class="text-end fw-bold {% if data.net %}{{ data.net|money_class }}{% endif %}">{{ data.net|signed_gbp }}</td>
+                        </tr>
+                        {% endif %}
                         {% endfor %}
-                    </select>
+                        {% if my_balance %}
+                        <tr class="fw-bold"><td colspan="3">Total</td><td class="text-end {{ my_balance.balance|money_class }}">{{ my_balance.balance|signed_gbp }}</td></tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </section>
+            {% endif %}
+
+            {% if player_messages %}
+            <section class="home-news">
+                <h2>Latest news</h2>
+                <div class="bc-rows">
+                    {% for update in player_messages %}
+                    <div>
+                        <div class="bc-grow">
+                            {% if update.link %}<a href="{{ update.get_link }}">{{ update.message }}</a>{% else %}{{ update.message }}{% endif %}
+                        </div>
+                        <small class="text-nowrap">{{ update.created_at|date:"j M, H:i" }}</small>
+                    </div>
+                    {% endfor %}
                 </div>
-                <div class="col-md-2">
-                    <label class="form-label small">Amount (&pound;):</label>
-                    <input type="number" name="amount" step="0.01" min="0.01"
-                           class="form-control form-control-sm" placeholder="0.00" required>
+            </section>
+            {% endif %}
+        </div>
+
+        <div class="bc-stack">
+            <section class="home-balances">
+                <h2>Group balance</h2>
+                {% if balances %}
+                <table class="table mb-0">
+                    <thead><tr><th style="width: 2.5rem"><span class="visually-hidden">Position</span></th><th>Player</th><th class="text-end">Balance</th></tr></thead>
+                    <tbody>
+                        {% for balance in balances %}
+                        <tr {% if balance.user == user %}class="bc-me-row"{% endif %}>
+                            <td>{{ forloop.counter }}</td>
+                            <td>{% who balance.user selected_group user %}</td>
+                            <td class="text-end fw-bold text-nowrap {% if balance.balance %}{{ balance.balance|money_class }}{% endif %}">{{ balance.balance|gbp }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                    {% if golf_pots %}
+                    <tfoot class="golf-pots">
+                        {% for pot in golf_pots %}
+                        <tr>
+                            <td class="text-primary">{% include "ui/icon.html" with name="flag" size=20 %}</td>
+                            <td>
+                                <a href="{% url 'golf_pots' %}?group={{ selected_group.id }}" class="fw-bold">{{ pot.name }}</a>
+                                <div class="text-muted small">
+                                    {% if pot.current_game %}
+                                    Up for grabs in <a href="{% url 'golf_game_detail' pot.current_game.id %}">{{ pot.current_game.event.name }}</a>
+                                    {% else %}
+                                    Golf fines held for a later tournament
+                                    {% endif %}
+                                </div>
+                            </td>
+                            <td class="text-end fw-bold text-nowrap">{{ pot.balance|gbp }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tfoot>
+                    {% endif %}
+                </table>
+                {% else %}
+                <p class="text-muted">No balances yet.</p>
+                {% endif %}
+            </section>
+
+            {% if bank_messages %}
+            <section class="home-payouts">
+                <h2>Recent transactions</h2>
+                <div class="bc-rows bc-payouts">
+                    {% for msg in bank_messages %}
+                    <article>
+                        {% if msg.summary %}
+                        {% include "bank/_payout_message.html" with summary=msg.summary %}
+                        {% else %}
+                        <div class="bc-grow">
+                            <small>{{ msg.created_at|date:"j M Y, H:i" }}</small>
+                            <div>{{ msg.message|linebreaksbr }}</div>
+                        </div>
+                        {% endif %}
+                    </article>
+                    {% endfor %}
                 </div>
-                <div class="col-md-4">
-                    <label class="form-label small">Note (optional):</label>
-                    <input type="text" name="note" maxlength="200"
-                           class="form-control form-control-sm" placeholder="e.g. LMS settlement">
-                </div>
-                <div class="col-md-2">
-                    <button type="submit" class="btn btn-primary btn-sm w-100">
-                        Record Payment
-                    </button>
-                </div>
-            </form>
+            </section>
+            {% endif %}
         </div>
     </div>
-    {% endif %}
 
-    {% else %}
-    <h2>Welcome to BetClub</h2>
-    <p><a href="{% url 'account_login' %}">Log in</a> to see the money list.</p>
+    {% if group_members %}
+    <section class="bc-panel">
+        <h2>Make a payment</h2>
+        <p class="text-muted">Record a real-world cash payment to another player. Their balance will update once they confirm receipt.</p>
+        <form method="post" action="{% url 'make_payment' %}" class="row g-3 align-items-end">
+            {% csrf_token %}
+            <input type="hidden" name="group_id" value="{{ selected_group.id }}">
+            <div class="col-sm-6 col-lg-3">
+                <label class="form-label" for="pay-to">Pay to</label>
+                <select name="receiver_id" id="pay-to" class="form-select">
+                    {% for member in group_members %}
+                    <option value="{{ member.id }}">{{ member.username }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-sm-6 col-lg-2">
+                <label class="form-label" for="pay-amount">Amount (&pound;)</label>
+                <input type="number" name="amount" id="pay-amount" step="0.01" min="0.01" class="form-control" placeholder="0.00" required>
+            </div>
+            <div class="col-sm-6 col-lg">
+                <label class="form-label" for="pay-note">Note (optional)</label>
+                <input type="text" name="note" id="pay-note" maxlength="200" class="form-control" placeholder="e.g. LMS settlement">
+            </div>
+            <div class="col-sm-6 col-lg-auto">
+                <button type="submit" class="btn btn-primary w-100" style="min-height: 46px">Record payment</button>
+            </div>
+        </form>
+    </section>
     {% endif %}
 
 </div>
-
+{% endif %}
 {% endblock content %}

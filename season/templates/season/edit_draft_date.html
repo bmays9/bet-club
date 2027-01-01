@@ -1,13 +1,9 @@
-{% extends "base.html" %}
+{% extends "page.html" %}
+{% block head_title %}Draft date - BetClub{% endblock %}
+{% block pre %}{{ game.name }}{% endblock %}
+{% block h1 %}Draft date{% endblock %}
 {% block content %}
-<div class="container mt-4" style="max-width:500px;">
-    <h3>Update Draft Date &mdash; {{ game.name }}</h3>
-
-    {% if messages %}
-    {% for msg in messages %}
-    <div class="alert alert-{{ msg.tags }}">{{ msg }}</div>
-    {% endfor %}
-    {% endif %}
+<div class="bc-narrow">
 
     <form method="post">
         {% csrf_token %}

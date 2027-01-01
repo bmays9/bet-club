@@ -2,31 +2,27 @@
 What the rollover pot means for this game. Expects pot_info (may be None).
 {% endcomment %}
 {% if pot_info %}
-<div class="card border-warning mb-3">
-    <div class="card-body py-2">
-        <div>
-            <strong>Playing for the {{ pot_info.pot.name }}: &pound;{{ pot_info.pot.balance }}</strong>
-        </div>
-        <div class="small">
-            {% if pot_info.viewer_can_win %}
-            Pick the tournament winner and you win this pot and this tournament's fines.
-            {% else %}
-            This would be your first tournament with this pot, so you can only win this
-            tournament's fines. If the pot isn't won, you can win it next time.
-            {% endif %}
-        </div>
-        {% if pot_info.can_win or pot_info.fines_only %}
-        <div class="text-muted small mt-1">
-            {% if pot_info.can_win %}
-            <strong>Can win the pot:</strong>
-            {% for player in pot_info.can_win %}{{ player.username }}{% if not forloop.last %}, {% endif %}{% endfor %}<br>
-            {% endif %}
-            {% if pot_info.fines_only %}
-            <strong>Fines only this time:</strong>
-            {% for player in pot_info.fines_only %}{{ player.username }}{% if not forloop.last %}, {% endif %}{% endfor %}
-            {% endif %}
-        </div>
+<div class="bc-panel mb-4">
+    <strong>Playing for the {{ pot_info.pot.name }}: &pound;{{ pot_info.pot.balance }}</strong>
+    <div>
+        {% if pot_info.viewer_can_win %}
+        Pick the tournament winner and you win this pot and this tournament's fines.
+        {% else %}
+        This would be your first tournament with this pot, so you can only win this
+        tournament's fines. If the pot isn't won, you can win it next time.
         {% endif %}
     </div>
+    {% if pot_info.can_win or pot_info.fines_only %}
+    <div class="text-muted small mt-1">
+        {% if pot_info.can_win %}
+        <strong>Can win the pot:</strong>
+        {% for player in pot_info.can_win %}{{ player.username }}{% if not forloop.last %}, {% endif %}{% endfor %}<br>
+        {% endif %}
+        {% if pot_info.fines_only %}
+        <strong>Fines only this time:</strong>
+        {% for player in pot_info.fines_only %}{{ player.username }}{% if not forloop.last %}, {% endif %}{% endfor %}
+        {% endif %}
+    </div>
+    {% endif %}
 </div>
 {% endif %}

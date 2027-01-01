@@ -1,400 +1,108 @@
-{% extends "base.html" %}
-{% load static %}
-{% load lms_tags %}
+{% extends "page.html" %}
+{% load lms_tags ui %}
+{% block head_title %}Last Man Standing - BetClub{% endblock %}
+{% block pre %}Last Man Standing, {{ league_display_name }}. {{ game.group.name }}{% if game.active and round %}, round {{ round.round_number }}{% endif %}{% endblock %}
+{% block h1 %}{% if not entries %}Open to join{% elif game.active %}{{ standing|number_word }} still standing{% elif game.winner %}{{ game.winner.username }} won{% else %}Nobody won{% endif %}{% endblock %}
+{% block side %}
+<dl>
+    <div><dt>Pot</dt><dd>&pound;{{ prize_pot }}</dd></div>
+    <div><dt>Entry</dt><dd>&pound;{{ game.entry_fee }}</dd></div>
+</dl>
+{% endblock %}
+{% block below %}
+<div class="lms-field">
+    {% for e in entries %}
+    {% with out=e.alive|yesno:",1" %}
+    <div class="{% if e.user == request.user %}bc-own{% endif %} {% if out and e.user != game.winner %}lms-out{% endif %}">
+        {% avatar e.user game.group %}
+        <strong class="bc-name">{% if e.user == request.user %}You{% else %}{{ e.user.username }}{% endif %}</strong>
+        <span>
+            {% if e.user == game.winner %}Winner
+            {% elif out %}{% if e.eliminated_round == 0 %}Out, no pick in round 1{% elif e.eliminated_round %}Out in round {{ e.eliminated_round }}{% else %}Out{% endif %}
+            {% elif game.active and round %}
+            {% with round_picks=picks_by_entry_and_round|get_item:e.id %}{% with pick=round_picks|get_item:round.id %}
+            {% if not pick %}No pick yet
+            {% elif show_current_picks or e.user == request.user %}{{ pick.team_name }}{% if pick.result == 'WIN' %}, won{% elif pick.result == 'LOSE' %}, lost{% elif pick.result == 'DRAW' %}, drew{% endif %}
+            {% else %}Picked{% endif %}
+            {% endwith %}{% endwith %}
+            {% endif %}
+        </span>
+    </div>
+    {% endwith %}
+    {% empty %}
+    <p>No players yet.</p>
+    {% endfor %}
+</div>
+{% endblock %}
 
 {% block content %}
-<div class="container mt-4">
-
-    <!-- Header -->
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <div>
-            <h3>{{ league_display_name }}</h3>
-            <p class="text-muted mb-0 small">
-                <span class="badge bg-secondary">{{ game.group.name }}</span>
-                &middot; &pound;{{ game.entry_fee }} entry
-                &middot; Pot: <strong>&pound;{{ prize_pot }}</strong>
-            </p>
-        </div>
-        <div>
-            {% if other_games %}
-            <select class="form-select form-select-sm d-inline-block w-auto me-1"
-                    onchange="window.location.href=this.value;">
-                <option value="{% url 'lms_game_detail' game.id %}">{{ league_display_name }}</option>
-                {% for g in other_games %}
-                <option value="{% url 'lms_game_detail' g.id %}">{{ g.get_league_display }}</option>
-                {% endfor %}
-            </select>
-            {% endif %}
-            <a href="{% url 'lms_dashboard' %}" class="btn btn-outline-secondary btn-sm">Dashboard</a>
-        </div>
-    </div>
-
-    {% if messages %}
-    {% for msg in messages %}
-    <div class="alert alert-{{ msg.tags }} alert-dismissible fade show">
-        {{ msg }}<button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-    </div>
-    {% endfor %}
-    {% endif %}
-
+<div class="bc-stack">
     {% if game.active %}
-
-    <!-- Game rules card -->
-    <div class="card mb-3">
-        <div class="card-body py-2">
-            <div class="row small">
-                <div class="col-auto">
-                    <span class="text-muted">Deadline:</span>
-                    {% if game.deadline_mode == 'first_game' %}
-                    <strong>First KO</strong>
-                    {% else %}
-                    <strong>Extended</strong>
-                    {% endif %}
-                </div>
-                <div class="col-auto">
-                    <span class="text-muted">If no pick:</span>
-                    {% if game.no_pick_rule == 'elimination' %}
-                    <strong class="text-danger">Elimination</strong>
-                    {% else %}
-                    <strong class="text-warning">Auto pick</strong>
-                    {% endif %}
-                </div>
-                {% if round %}
-                <div class="col-auto">
-                    <span class="text-muted">Round {{ round.round_number }} status:</span>
-                    {% if round.is_active %}
-                    <strong class="text-success">Active</strong>
-                    {% else %}
-                    <strong class="text-muted">Not yet started</strong>
-                    {% endif %}
-                </div>
-                <div class="col-auto">
-                    <span class="text-muted">Fixtures:</span>
-                    {% with last_fixture=round.fixtures.all|dictsort:"date"|last %}
-                    <strong>{{ round.start_date|date:"D j M, H:i" }}</strong>
-                    {% if last_fixture %}
-                    &ndash; <strong>{{ last_fixture.date|date:"D j M" }}</strong>
-                    {% endif %}
-                    {% endwith %}
-                </div>
-                {% endif %}
-            </div>
-        </div>
-    </div>
-
-    {% if round %}
-    <!-- Auto-pick info -->
-    {% if round.auto_pick_team1 or round.auto_pick_team %}
-    <div class="card mb-3 border-info">
-        <div class="card-header bg-info text-white py-2 small fw-bold">
-            Round {{ round.round_number }} Auto-Pick Settings
-        </div>
-        <div class="card-body py-2">
-            <div class="row small g-2">
-
-                {% if round.round_number > 1 and round.auto_pick_team %}
-                <div class="col-12 col-md-6">
-                    <div class="d-flex align-items-center gap-2">
-                        <span class="badge bg-warning text-dark">Default</span>
-                        <span>
-                            <strong>{{ round.auto_pick_team }}</strong>
-                            <span class="text-muted ms-1">
-                                &mdash; used if you don't make a pick
-                            </span>
-                        </span>
-                    </div>
-                </div>
-                {% endif %}
-
-                {% if round.auto_pick_team1 %}
-                <div class="col-12 col-md-6">
-                    <div class="d-flex align-items-center gap-2">
-                        <span class="badge bg-secondary">Postponed backups</span>
-                        <span>
-                            <strong>{{ round.auto_pick_team1 }}</strong>
-                            {% if round.auto_pick_team2 %}
-                            &middot; <strong>{{ round.auto_pick_team2 }}</strong>
-                            {% endif %}
-                            {% if round.auto_pick_team3 %}
-                            &middot; <strong>{{ round.auto_pick_team3 }}</strong>
-                            {% endif %}
-                            <span class="text-muted ms-1">
-                                &mdash; used if your pick is postponed
-                            </span>
-                        </span>
-                    </div>
-                </div>
-                {% endif %}
-
-            </div>
-        </div>
-    </div>
-    {% endif %}
-
-    <!-- User's pick status -->
-    {% if entry %}
-    {% if entry.alive %}
-    {% if user_pick %}
-    <div class="alert alert-success">
-        Your pick for Round {{ round.round_number }}:
-        <strong>{{ user_pick.team_name }}</strong>
-        {% if user_pick.result != 'PENDING' %}
-        &mdash;
-        {% if user_pick.result == 'WIN' %}
-        <span class="badge bg-success">WIN</span>
-        {% elif user_pick.result == 'LOSE' %}
-        <span class="badge bg-danger">LOSE</span>
-        {% else %}
-        <span class="badge bg-warning text-dark">DRAW</span>
-        {% endif %}
-        {% endif %}
-    </div>
-    {% else %}
-    <div class="alert alert-warning d-flex justify-content-between align-items-center">
-        <span>You haven't picked for Round {{ round.round_number }} yet.</span>
-        <a href="{% url 'lms_pick' game.id round.id %}" class="btn btn-primary btn-sm">
-            Make Pick
-        </a>
-    </div>
-    {% endif %}
-    {% else %}
-    <div class="alert alert-danger">
-        You are out of this game.
-        {% if entry.eliminated_round == 0 %}
-        (No pick in Round 1)
-        {% elif entry.eliminated_round %}
-        (Eliminated in Round {{ entry.eliminated_round }})
-        {% endif %}
-    </div>
-    {% endif %}
-    {% else %}
-    <div class="alert alert-secondary">
-        You have not entered this game.
-        <a href="{% url 'lms_pick' game.id round.id %}" class="btn btn-outline-primary btn-sm ms-2">
-            Join &amp; Pick Round 1
-        </a>
-    </div>
-    {% endif %}
-
-    {% else %}
-    <!-- No round yet -->
-    <div class="alert alert-info">
-        No round created yet. Fixtures will be assigned automatically before the next gameweek.
-    </div>
-    {% endif %}
-
-    <!-- Player status table -->
-    <h5 class="mt-3">Players</h5>
-    <table class="table table-sm table-hover small-font">
-        <thead class="table-dark">
-            <tr>
-                <th>Player</th>
-                <th>Status</th>
-                <th>This Round</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for e in entries %}
-            <tr>
-                <td>
-                    {{ e.user.username }}
-                    {% if e.user == request.user %}
-                    <span class="badge bg-primary ms-1">You</span>
-                    {% endif %}
-                </td>
-                <td>
-                    {% if e.alive %}
-                    <span class="badge bg-success">Alive</span>
-                    {% else %}
-                    <span class="badge bg-danger">Out</span>
-                    {% if e.eliminated_round == 0 %}(R1 no pick)
-                    {% elif e.eliminated_round %}(Rd {{ e.eliminated_round }}){% endif %}
-                    {% endif %}
-                </td>
-                <td>
-                    {% if round %}
-                    {% with round_picks=picks_by_entry_and_round|get_item:e.id %}
-                    {% with pick=round_picks|get_item:round.id %}
-                    {% if pick %}
-                    {% if show_current_picks %}
-                    {{ pick.team_name }}
-                    {% if pick.result == 'WIN' %}
-                    <span class="badge bg-success ms-1">W</span>
-                    {% elif pick.result == 'LOSE' %}
-                    <span class="badge bg-danger ms-1">L</span>
-                    {% elif pick.result == 'DRAW' %}
-                    <span class="badge bg-warning text-dark ms-1">D</span>
-                    {% endif %}
-                    {% else %}
-                    <span class="text-success">Picked</span>
-                    {% endif %}
-                    {% else %}
-                    <span class="text-danger">No pick</span>
-                    {% endif %}
-                    {% endwith %}
-                    {% endwith %}
-                    {% else %}
-                    <span class="text-muted">-</span>
-                    {% endif %}
-                </td>
-            </tr>
-            {% empty %}
-            <tr><td colspan="3" class="text-center text-muted">No players yet.</td></tr>
-            {% endfor %}
-        </tbody>
-    </table>
-
-    <!-- Pick history by round -->
-    {% if rounds %}
-    <h5 class="mt-4">Pick History</h5>
-    <div class="table-responsive">
-        <table class="table table-sm table-bordered small-font">
-            <thead class="table-dark">
-                <tr>
-                    <th>Player</th>
-                    {% for r in rounds %}
-                    {% if round and r.id != round.id %}
-                    <th class="text-center">Rd {{ r.round_number }}</th>
-                    {% elif not round %}
-                    <th class="text-center">Rd {{ r.round_number }}</th>
-                    {% endif %}
-                    {% endfor %}
-                </tr>
-            </thead>
-            <tbody>
-                {% for e in entries %}
-                {% if e.alive %}
-                <tr class="table-success">
-                    {% else %}
-                <tr>
-                    {% endif %}
-                    <td>{{ e.user.username }}</td>
-                    {% for r in rounds %}
-                    {% if round and r.id != round.id or not round %}
-                    {% with round_picks=picks_by_entry_and_round|get_item:e.id %}
-                    {% with pick=round_picks|get_item:r.id %}
-                    <td class="text-center">
-                        {% if pick %}
-                        {{ pick.team_name }}
-                        {% if pick.result == 'WIN' %}
-                        <span class="badge bg-success ms-1">W</span>
-                        {% elif pick.result == 'LOSE' %}
-                        <span class="badge bg-danger ms-1">L</span>
-                        {% elif pick.result == 'DRAW' %}
-                        <span class="badge bg-warning text-dark ms-1">D</span>
-                        {% endif %}
-                        {% else %}
-                        <span class="text-muted">-</span>
-                        {% endif %}
-                    </td>
-                    {% endwith %}
-                    {% endwith %}
-                    {% endif %}
-                    {% endfor %}
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-    {% endif %}
-
-    {% else %}
-    <!-- Game finished -->
-    <div class="card mb-4">
-        <div class="card-body">
-            <h5>Game Over</h5>
-            <p><strong>Prize Pot:</strong> &pound;{{ prize_pot }}</p>
-            {% if game.winner %}
-            <p class="text-success fw-bold">
-                Winner: {{ game.winner.username }}
-                {% if winner_last_pick %}
-                &mdash; last pick: {{ winner_last_pick.team_name }}
-                (Round {{ winner_last_pick.round.round_number }})
-                {% endif %}
+    {% if not round %}
+    <div class="alert alert-info">No round yet. Fixtures are added automatically before the next round of matches.</div>
+    {% elif not entry %}
+    <section class="bc-call">
+        <div><h2>You haven't entered this game</h2><p>{% if round.round_number == 1 %}You can join until round 1 starts, {{ round.start_date|date:"D j M, H:i" }}.{% else %}Entries closed when round 1 started.{% endif %}</p></div>
+        {% if round.round_number == 1 %}<a href="{% url 'lms_pick' game.id round.id %}" class="btn btn-primary">Join and pick</a>{% endif %}
+    </section>
+    {% elif entry.alive and not user_pick %}
+    <section class="bc-call">
+        <div>
+            <h2>You haven't picked for round {{ round.round_number }}</h2>
+            <p>
+                {% if game.deadline_mode == 'first_game' %}Pick before the first kick-off, {{ round.start_date|date:"D j M, H:i" }}.{% else %}Pick before your team kicks off. The first match is {{ round.start_date|date:"D j M, H:i" }}.{% endif %}
+                {% if round.round_number > 1 and round.auto_pick_team %}If you don't, you get {{ round.auto_pick_team }}.{% endif %}
             </p>
-            {% else %}
-            <p class="text-danger">No winner &mdash; all players eliminated in the same round.</p>
-            {% endif %}
         </div>
+        <a href="{% url 'lms_pick' game.id round.id %}" class="btn btn-primary">Make pick</a>
+    </section>
+    {% elif entry.alive %}
+    <div class="alert alert-success">Your pick for round {{ round.round_number }} is <strong>{{ user_pick.team_name }}</strong>. {% include "lms/_result.html" with result=user_pick.result %}</div>
+    {% else %}
+    <div class="alert alert-danger">You are out of this game.{% if entry.eliminated_round == 0 %} You made no pick in round 1.{% elif entry.eliminated_round %} You went out in round {{ entry.eliminated_round }}.{% endif %}</div>
+    {% endif %}
+    {% endif %}
+
+    <div class="{% if game.active %}bc-two{% endif %}">
+        {% if rounds and entries %}
+        <section>
+            {% if game.active %}
+            <div class="bc-head"><h2>Pick history</h2>{% if round and not show_current_picks %}<span>This round's picks stay hidden for now</span>{% endif %}</div>
+            {% if show_current_picks or rounds|length > 1 %}
+            {% if show_current_picks %}{% include "lms/_picks_table.html" %}{% else %}{% include "lms/_picks_table.html" with hide_round=round.id %}{% endif %}
+            {% else %}
+            <p class="text-muted">No rounds finished yet.</p>
+            {% endif %}
+            {% else %}
+            <div class="bc-head"><h2>All picks</h2>{% if winner_last_pick %}<span>Won with {{ winner_last_pick.team_name }} in round {{ winner_last_pick.round.round_number }}</span>{% endif %}</div>
+            {% include "lms/_picks_table.html" %}
+            {% endif %}
+        </section>
+        {% endif %}
+
+        {% if game.active %}
+        <section>
+            <h2>Rules for this game</h2>
+            <div class="bc-rows bc-facts">
+                <div><span>Deadline</span><span>{% if game.deadline_mode == 'first_game' %}First kick-off{% else %}When your team kicks off{% endif %}</span></div>
+                <div><span>If you make no pick</span><span>{% if game.no_pick_rule == 'elimination' %}You're out{% else %}Auto pick{% if round.round_number > 1 and round.auto_pick_team %}, {{ round.auto_pick_team }}{% endif %}{% endif %}</span></div>
+                {% if round.auto_pick_team1 %}
+                <div><span>If your pick is postponed</span><span>{{ round.auto_pick_team1 }}{% if round.auto_pick_team2 %}, then {{ round.auto_pick_team2 }}{% endif %}{% if round.auto_pick_team3 %}, then {{ round.auto_pick_team3 }}{% endif %}</span></div>
+                {% endif %}
+                {% if round %}
+                {% with last_fixture=round.fixtures.all|dictsort:"date"|last %}
+                <div><span>Round {{ round.round_number }}</span><span>{% if round.is_active %}Active{% else %}Not started{% endif %}, {{ round.start_date|date:"D j M" }}{% if last_fixture %} to {{ last_fixture.date|date:"D j M" }}{% endif %}</span></div>
+                {% endwith %}
+                {% endif %}
+            </div>
+        </section>
+        {% endif %}
     </div>
 
-    {% if entries_for_results %}
-    <h5>Final Results</h5>
-    <table class="table table-sm small-font">
-        <thead class="table-dark">
-            <tr>
-                <th>Player</th>
-                <th>Result</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for e in entries_for_results %}
-            <tr>
-                <td>{{ e.user.username }}</td>
-                <td>
-                    {% if game.winner and e.user == game.winner %}
-                    <span class="badge bg-success">Winner</span>
-                    {% elif e.eliminated_round == 0 %}
-                    <span class="badge bg-secondary">Out (no pick Rd 1)</span>
-                    {% elif e.eliminated_round %}
-                    <span class="badge bg-danger">Out Rd {{ e.eliminated_round }}</span>
-                    {% else %}
-                    <span class="badge bg-secondary">-</span>
-                    {% endif %}
-                </td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
-    {% endif %}
-
-    <!-- Historical picks -->
-    {% if rounds %}
-    <h5 class="mt-4">All Picks</h5>
-    <div class="table-responsive">
-        <table class="table table-sm table-bordered small-font">
-            <thead class="table-dark">
-                <tr>
-                    <th>Player</th>
-                    {% for r in rounds %}
-                    <th class="text-center">Rd {{ r.round_number }}</th>
-                    {% endfor %}
-                </tr>
-            </thead>
-            <tbody>
-                {% for e in entries %}
-                {% if e.alive %}
-                <tr class="table-success">
-                    {% else %}
-                <tr>
-                    {% endif %}
-                    <td>{{ e.user.username }}</td>
-                    {% for r in rounds %}
-                    {% with round_picks=picks_by_entry_and_round|get_item:e.id %}
-                    {% with pick=round_picks|get_item:r.id %}
-                    <td class="text-center">
-                        {% if pick %}
-                        {{ pick.team_name }}
-                        {% if pick.result == 'WIN' %}
-                        <span class="badge bg-success ms-1">W</span>
-                        {% elif pick.result == 'LOSE' %}
-                        <span class="badge bg-danger ms-1">L</span>
-                        {% elif pick.result == 'DRAW' %}
-                        <span class="badge bg-warning text-dark ms-1">D</span>
-                        {% endif %}
-                        {% else %}-{% endif %}
-                    </td>
-                    {% endwith %}
-                    {% endwith %}
-                    {% endfor %}
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-    {% endif %}
-
-    {% endif %}
-
+    <p class="bc-actions">
+        {% for g in other_games %}<a href="{% url 'lms_game_detail' g.id %}" class="btn btn-sm btn-outline-secondary">{{ g.get_league_display }} game</a>{% endfor %}
+        <a href="{% url 'lms_dashboard' %}" class="btn btn-sm btn-outline-secondary">All your games</a>
+        <a href="{% url 'lms_rules' %}" class="btn btn-sm btn-outline-secondary">Full rules</a>
+    </p>
 </div>
 {% endblock %}

@@ -1,18 +1,14 @@
-{% extends "base.html" %}
+{% extends "page.html" %}
+{% block head_title %}Handicaps - BetClub{% endblock %}
+{% block pre %}{{ game.name }}{% endblock %}
+{% block h1 %}Handicaps{% endblock %}
 {% block content %}
-<div class="container mt-4" style="max-width:700px;">
-    <h3>Edit Handicaps &mdash; {{ game.name }}</h3>
+<div class="bc-narrow">
     <p class="text-muted small">
         Set pre-season handicap points for each team. These are added pro-rata
         to the team's actual points when calculating the handicap pick ranking.
         Values may have been copied from a previous game as a starting point -- edit as needed.
     </p>
-
-    {% if messages %}
-    {% for msg in messages %}
-    <div class="alert alert-{{ msg.tags }}">{{ msg }}</div>
-    {% endfor %}
-    {% endif %}
 
     <form method="post">
         {% csrf_token %}
@@ -21,7 +17,7 @@
             <div class="card-header fw-bold">{{ ld.game_league.league.name }}</div>
             <div class="card-body p-0">
                 <table class="table table-sm mb-0">
-                    <thead class="table-light">
+                    <thead>
                         <tr>
                             <th>Pos</th>
                             <th>Team</th>

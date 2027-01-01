@@ -1,27 +1,11 @@
-{% extends "base.html" %}
-{% load static %}
+{% extends "page.html" %}
+{% block head_title %}{{ event.name }} - BetClub{% endblock %}
+{% block pre %}{{ event.tour.tour_name }}, {{ event.start_date|date:"j M" }} to {{ event.end_date|date:"j M Y" }}{% if event.purse %}. ${{ event.purse|floatformat:"0g" }} purse{% endif %}{% endblock %}
+{% block h1 %}{{ event.name }}{% endblock %}
+{% block side %}<p class="bc-actions"><a href="{% url 'golf-events' %}" class="btn btn-outline-secondary">All events</a><a href="{% url 'pick_order' event.tourn_id %}" class="btn btn-primary">Set my preferences</a></p>{% endblock %}
 {% block content %}
 
-<div class="container mt-4">
-
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <div>
-            <h2>{{ event.name }}</h2>
-            <p class="text-muted mb-0">
-                {{ event.tour.tour_name }} &middot;
-                {{ event.start_date|date:"M d" }} - {{ event.end_date|date:"M d, Y" }}
-                {% if event.purse %}&middot; Purse: ${{ event.purse|floatformat:0 }}{% endif %}
-            </p>
-        </div>
-        <div>
-            <a href="{% url 'pick_order' event.tourn_id %}" class="btn btn-primary btn-sm">
-                Set My Preferences
-            </a>
-            <a href="{% url 'golf-events' %}" class="btn btn-outline-secondary btn-sm ms-2">
-                All Events
-            </a>
-        </div>
-    </div>
+<div>
 
     <p class="text-muted small">
         {{ entries|length }} player{{ entries|length|pluralize }} in the field.
@@ -29,8 +13,8 @@
     </p>
 
     <div class="table-responsive">
-        <table class="table table-sm table-striped table-hover small-font">
-            <thead class="table-dark">
+        <table class="table">
+            <thead>
                 <tr>
                     <th>WR</th>
                     <th>Player</th>

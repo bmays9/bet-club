@@ -1,7 +1,7 @@
 <section id="{{ id }}">
-    <h3>{{ title }}</h3>
+    <h2>{{ title }}</h2>
     <div class="table-responsive">
-    <table class="season-table table table-sm table-bordered">
+    <table class="season-table table">
         <thead>
             <tr>
                 <th></th>
@@ -19,7 +19,7 @@
             <tr {% if team.player_game.user_id == user.id %}class="season-me"{% endif %}>
                 <td>{{ team.place }}</td>
                 <td class="text-start">{{ team.team.name }}</td>
-                <td class="text-start">{% include "season/_player.html" with pg=team.player_game %}</td>
+                <td class="text-start season-pick">{% include "season/_player.html" with pg=team.player_game %}</td>
                 <td>{{ team.league }}</td>
                 <td>{{ team.pick_type }}</td>
                 <td>{{ team.played }}</td>

@@ -1,7 +1,27 @@
-{% extends "base.html" %}
+{% extends "page.html" %}
+{% block head_title %}Season - BetClub{% endblock %}
+{% block pre %}Football season{% endblock %}
+{% block h1 %}{{ selected_game.name|default:"Season game" }}{% endblock %}
+{% block side %}
+<div class="bc-actions">
+    {% if group_games %}
+    <form method="get">
+        <input type="hidden" name="group" value="{{ selected_group.id }}">
+        <label class="visually-hidden" for="game-select">Game</label>
+        <select name="game" id="game-select" class="form-select" onchange="this.form.submit()">
+            {% if not selected_game %}<option value="">Select a game</option>{% endif %}
+            {% for game in group_games %}
+            <option value="{{ game.id }}" {% if game.id == selected_game.id %}selected{% endif %}>{{ game.name }}</option>
+            {% endfor %}
+        </select>
+    </form>
+    {% endif %}
+    <a href="{% url 'season_create_game' %}" class="btn btn-primary">New game</a>
+</div>
+{% endblock %}
 
 {% block content %}
-<div class="season-page">
+<div class="bc-stack">
     {% include "season/_season_header.html" %}
     {% block season %}{% endblock %}
 </div>

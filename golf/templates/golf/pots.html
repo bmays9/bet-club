@@ -1,32 +1,33 @@
-{% extends "base.html" %}
-{% load bank_money %}
+{% extends "page.html" %}
+{% load bank_money ui %}
+{% block head_title %}Golf pots - BetClub{% endblock %}
+{% block pre %}{{ group.name }}{% endblock %}
+{% block h1 %}Golf pots{% endblock %}
+{% block side %}
+<div class="bc-actions">
+    {% if user_groups|length > 1 %}
+    <form method="get">
+        <label for="group-select" class="visually-hidden">Group</label>
+        <select name="group" id="group-select" class="form-select" onchange="this.form.submit()">
+            {% for g in user_groups %}
+            <option value="{{ g.id }}" {% if g == group %}selected{% endif %}>{{ g.name }}</option>
+            {% endfor %}
+        </select>
+    </form>
+    {% endif %}
+    <a href="{% url 'golf-events' %}" class="btn btn-outline-secondary">Events</a>
+</div>
+{% endblock %}
 {% block content %}
-
-<div class="container mt-4">
-    <div class="d-flex justify-content-between align-items-center mb-2 gap-2">
-        <h2 class="mb-0">Golf Pots</h2>
-        <form method="get" class="d-flex align-items-center gap-2">
-            <label for="group-select" class="text-muted small mb-0">Group:</label>
-            <select name="group" id="group-select" class="form-select form-select-sm w-auto"
-                    onchange="this.form.submit()">
-                {% for g in user_groups %}
-                <option value="{{ g.id }}" {% if g == group %}selected{% endif %}>{{ g.name }}</option>
-                {% endfor %}
-            </select>
-        </form>
-    </div>
-    <p class="text-muted small">
+<div class="bc-narrow">
+    <p>
         When nobody picks the tournament winner, the missed cut fines become a pot.
         The first time you play for a pot you can only win that tournament's fines.
         After that you can win it all.
     </p>
 
-    {% for msg in messages %}
-    <div class="alert alert-{% if msg.tags == 'error' %}danger{% else %}{{ msg.tags }}{% endif %}">{{ msg }}</div>
-    {% endfor %}
-
     {% for pot in pots %}
-    <div class="card mb-3 {% if pot.is_open %}border-warning{% endif %}">
+    <div class="card mb-3">
         <div class="card-header d-flex justify-content-between align-items-center">
             <div>
                 <strong>{{ pot.name }}</strong>
@@ -58,12 +59,12 @@
                     {% for member in members %}
                     <div class="col-6 col-md-3">
                         <label class="form-label small mb-0" for="amount-{{ pot.id }}-{{ member.id }}">{{ member.username }}</label>
-                        <input type="number" step="0.01" min="0" class="form-control form-control-sm"
+                        <input type="number" step="0.01" min="0" class="form-control"
                                id="amount-{{ pot.id }}-{{ member.id }}" name="amount_{{ member.id }}">
                     </div>
                     {% endfor %}
                 </div>
-                <button type="submit" class="btn btn-sm btn-warning mt-2">Save who paid</button>
+                <button type="submit" class="btn btn-primary mt-2">Save who paid</button>
             </form>
             {% else %}
             <p class="small text-muted mb-2">
@@ -73,8 +74,8 @@
             {% endif %}
 
             {% if pot.players %}
-            <table class="table table-sm small-font mb-2">
-                <thead class="table-light">
+            <table class="table mb-2">
+                <thead>
                     <tr>
                         <th>{% if pot.is_open %}Can win this pot{% else %}Player{% endif %}</th>
                         <th class="text-end">Paid in</th>
@@ -82,8 +83,8 @@
                 </thead>
                 <tbody>
                     {% for player, paid in pot.players %}
-                    <tr {% if player == request.user %}class="table-info"{% endif %}>
-                        <td>{{ player.username }}{% if player == request.user %} <span class="badge bg-primary">You</span>{% endif %}</td>
+                    <tr {% if player == request.user %}class="bc-me-row"{% endif %}>
+                        <td>{% who player group request.user %}</td>
                         <td class="text-end">{{ paid|gbp }}</td>
                     </tr>
                     {% endfor %}

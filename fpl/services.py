@@ -8,6 +8,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from bank.services import apply_batch
+from bet_club.ui import PLAYER_COLOURS, member_looks
+from season.templatetags.dict_extras import ordinal
 
 from .api import FplError, fetch_league
 from .models import FplLeague, FplScore, FplTeam, FplTransfer
@@ -18,8 +20,6 @@ PLAYING_INTERVAL = timedelta(hours=1)
 # Between gameweeks only draft signings can change
 QUIET_INTERVAL = timedelta(hours=12)
 LAST_GAMES = 5
-# How many player colours there are in custom_style.css
-PLAYER_COLOURS = 10
 
 
 # -------------------------------------------------------
@@ -121,11 +121,38 @@ def maybe_update_fpl():
 # -------------------------------------------------------
 
 def colours(leagues):
-    """{manager: colour}: one person has the same colour in both games."""
-    managers = sorted({
-        team.manager for league in leagues for team in league.teams.all()
-    }, key=str.lower)
-    return {manager: 1 + i % PLAYER_COLOURS for i, manager in enumerate(managers)}
+    """
+    {manager: colour}: one person has the same colour in both games. Members
+    keep the colour they have on the rest of the site, if there's one for each.
+    """
+    teams = [team for league in leagues for team in league.teams.all()]
+    managers = sorted({team.manager for team in teams}, key=str.lower)
+    looks = member_looks(leagues[0].group) if leagues else {}
+    members = {
+        team.manager: looks[team.user_id][0] for team in teams if team.user_id in looks
+    }
+    free = [c for c in range(1, PLAYER_COLOURS + 1) if c not in members.values()]
+    others = [manager for manager in managers if manager not in members]
+    if len(set(members.values())) < len(members) or len(others) > len(free):
+        return {manager: 1 + i % PLAYER_COLOURS for i, manager in enumerate(managers)}
+    return members | dict(zip(others, free))
+
+
+def headline(table):
+    """The user's place in a league, in a few words. None if they aren't in it."""
+    rows = table["rows"]
+    me = next((row for row in rows if row["me"]), None)
+    if not me or len(rows) < 2 or not table["weeks"]:
+        return None
+    others = [row for row in rows if row is not me]
+    top = max(others, key=lambda row: row["team"].total)
+    gap = me["team"].total - top["team"].total
+    points = f"{abs(gap)} point{'' if abs(gap) == 1 else 's'}"
+    if me["team"].rank == 1:
+        return f"You lead by {points}" if gap > 0 else "You are level on points at the top"
+    place = f"{'joint ' if me['tied'] else ''}{ordinal(me['team'].rank)}"
+    name = top["team"].user.username if top["team"].user else top["team"].manager
+    return f"You are {place}, {points} behind {name}"
 
 
 def money(league, teams):

@@ -10,6 +10,7 @@
     const EDGE = { left: 26, top: 6, bottom: 26 };
     const count = data.players.length;
     let picked = null;    // the player picked out
+    const nameOf = p => p.me ? 'You' : p.name;
 
     // A row to itself for every player each week. Players level on points keep
     // the order they were in, so lines never lie on top of each other.
@@ -40,8 +41,9 @@
 
         // Room on the right for the longest name
         const names = data.players.map(p => {
-            const text = p.name.length > 14 ? `${p.name.slice(0, 13)}\u2026` : p.name;
-            const test = add(svg, 'text', { style: 'font: 700 13px sans-serif' }, text);
+            const name = nameOf(p);
+            const text = name.length > 14 ? `${name.slice(0, 13)}\u2026` : name;
+            const test = add(svg, 'text', { style: 'font: 700 14px Archivo, sans-serif' }, text);
             const size = test.getComputedTextLength();
             test.remove();
             return [text, size];
@@ -59,7 +61,7 @@
 
         for (let row = 0; row < count; row++) {
             if (row % 2 === 0) {
-                add(svg, 'rect', { x: 0, y: EDGE.top + row * ROW, width, height: ROW, fill: '#f3f6f8' });
+                add(svg, 'rect', { x: 0, y: EDGE.top + row * ROW, width, height: ROW, rx: 8, class: 'band' });
             }
             add(svg, 'text', { x: 8, y: y(row) + 4 }, row + 1);
         }
@@ -72,7 +74,7 @@
         });
 
         const lines = data.players.map((p, n) => {
-            const line = add(svg, 'g', { class: `line player-${p.colour}` });
+            const line = add(svg, 'g', { class: `line player-${p.colour}${p.me ? ' own' : ''}` });
             const at = weeks.map(i => y(rows.get(p)[i]));
             // Level out at each week, so a change of place is a clean S-shape
             const path = at.map((top, k) => {
@@ -80,8 +82,10 @@
                 const half = (x(k - 1) + x(k)) / 2;
                 return `C${half} ${at[k - 1]} ${half} ${top} ${x(k)} ${top}`;
             });
+            // A gap around each line keeps crossings easy to follow
+            add(line, 'path', { class: 'gap', d: path.join('') });
             add(line, 'path', { d: path.join('') });
-            at.forEach((top, k) => add(line, 'circle', { cx: x(k), cy: top, r: k === last ? 7 : 5 }));
+            at.forEach((top, k) => add(line, 'circle', { cx: x(k), cy: top, r: k === last || p.me ? 7 : 5 }));
             add(line, 'text', { x: x(last) + 13, y: at[last] + 4 }, names[n][0]);
             // An easier target than the name itself
             add(line, 'rect', {
@@ -93,6 +97,8 @@
             });
             return [p, line];
         });
+        // Your own line goes on top
+        lines.filter(([p]) => p.me).forEach(([, line]) => svg.appendChild(line));
         function fade() {
             lines.forEach(([p, line]) => line.classList.toggle('faint', picked !== null && picked !== p));
         }
@@ -117,7 +123,7 @@
                 const points = document.createElement('span');
                 row.className = `player-${p.colour}`;
                 points.textContent = p.points[weeks[k]].toFixed(decimals);
-                row.append(document.createElement('i'), `${p.places[weeks[k]]}. ${p.name}`, points);
+                row.append(document.createElement('i'), `${p.places[weeks[k]]}. ${nameOf(p)}`, points);
                 tip.appendChild(row);
             });
             // On the side of the line with more room

@@ -1,15 +1,10 @@
-{% extends "base.html" %}
-{% load static %}
+{% extends "page.html" %}
+{% block head_title %}Create a group - BetClub{% endblock %}
+{% block h1 %}Create a group{% endblock %}
 {% block content %}
-<!-- content starts here -->
-
-<h2>Create Group</h2>
-<form method="post">
+<form method="post" class="bc-form">
     {% csrf_token %}
     {{ form.as_p }}
-    <button type="submit">Create Group</button>
+    <button type="submit" class="btn btn-primary">Create group</button>
 </form>
-
-
-<!-- content ends here -->
 {% endblock content %}

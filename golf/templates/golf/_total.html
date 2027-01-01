@@ -1,0 +1,1 @@
+{% load ui %}{% if score is None %}-{% else %}<span class="{% if score < 0 %}text-success{% elif score > 0 %}text-danger{% endif %}">{{ score|vs_par }}</span>{% endif %}

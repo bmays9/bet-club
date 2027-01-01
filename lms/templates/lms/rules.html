@@ -1,12 +1,10 @@
-{% extends "base.html" %}
-
+{% extends "page.html" %}
+{% block head_title %}Last Man Standing rules - BetClub{% endblock %}
+{% block pre %}Last Man Standing{% endblock %}
+{% block h1 %}Rules{% endblock %}
+{% block side %}<p class="bc-actions"><a class="btn btn-outline-secondary" href="{% url 'lms_dashboard' %}">Current games</a></p>{% endblock %}
 {% block content %}
-
-<section class="lms-rules">
-    <h2>Last Man Standing – Game Rules</h2>
-    <p>
-        <a class="btn btn-outline-info" href="{% url 'lms_dashboard' %}">Back to LMS Dashboard</a>
-    </p>
+<div class="bc-text">
     <p>
         In Last Man Standing (LMS), you must pick one team each round.
         If your team wins, you progress to the next round.
@@ -14,15 +12,13 @@
         Each team can only be used once per game.
     </p>
 
-    <hr>
-
-    <h3>⏰ Pick Deadlines</h3>
+    <h2>Pick Deadlines</h2>
 
     <p>
         Each LMS game uses one of the following deadline rules:
     </p>
 
-    <h4>1️⃣ Extended Deadline</h4>
+    <h4>Extended Deadline</h4>
     <ul>
         <li>You can make your pick up until the kickoff time of the match you select.</li>
         <li>Different players can pick at different times within the round.</li>
@@ -30,16 +26,14 @@
         <li>Player picks are not visible until no further picks are necessary, or the deadline has passed.</li>
     </ul>
 
-    <h4>2️⃣ First Game Deadline</h4>
+    <h4>First Game Deadline</h4>
     <ul>
         <li>The round closes when the <strong>first match of the round kicks off</strong>.</li>
         <li>After this point, no manual picks are allowed.</li>
         <li>Any player who has not picked will be handled automatically based on the game’s rules.</li>
     </ul>
 
-    <hr>
-
-    <h3>🤖 What Happens If You Don’t Pick?</h3>
+    <h2>What Happens If You Don’t Pick?</h2>
 
     <p>
         If the round closes and you haven’t made a pick, the game will apply the
@@ -65,9 +59,7 @@
         Round 1 always requires a manual pick and entry into the game.
     </p>
 
-    <hr>
-
-    <h3>📅 Postponed & Cancelled Matches</h3>
+    <h2>Postponed & Cancelled Matches</h2>
 
     <p>
         Sometimes fixtures do not go ahead as planned. LMS handles these situations
@@ -82,9 +74,7 @@
         <li>The replacement team follows the same rules as auto-picks (unused and valid).</li>
     </ul>
 
-    <hr>
-
-    <h3>🏆 Winning the Game</h3>
+    <h2>Winning the Game</h2>
 
     <ul>
         <li>The game continues round by round until only one player remains.</li>
@@ -93,9 +83,7 @@
     </ul>
 
     <p>
-        Good luck — and remember: sometimes not picking is still a strategy 😉
+        Good luck — and remember: sometimes not picking is still a strategy
     </p>
-</section>
-
-
+</div>
 {% endblock %}

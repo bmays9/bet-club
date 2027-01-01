@@ -5,6 +5,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.utils import timezone
+from .home import home_context
 from .models import (
     BankBalance, BankTransaction, BankTransactionBatch,
     BankMessage, RealMoneyPayment,
@@ -172,7 +173,10 @@ def money_list(request):
     if selected_group:
         group_members = selected_group.members.exclude(id=user.id)
 
+    context = home_context(user, selected_group, balances) if selected_group else {}
+
     return render(request, "bank/money_list.html", {
+        **context,
         "user_groups": user_groups,
         "selected_group": selected_group,
         "balances": balances,

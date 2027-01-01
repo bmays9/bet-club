@@ -1,122 +1,58 @@
-{% extends "base.html" %}
-{% load static %}
+{% extends "page.html" %}
+{% load ui %}
+{% block head_title %}Score Predict - BetClub{% endblock %}
+{% block pre %}Score Predict, {{ game.group.name }}. {{ game.template.start_date|date:"j M" }} to {{ game.template.end_date|date:"j M Y" }}{% endblock %}
+{% block h1 %}{% if is_complete and game.winners.all %}{% for winner in game.winners.all %}{{ winner.username }}{% if not forloop.last %}, {% endif %}{% endfor %} won{% else %}{{ game.template.game_type|capfirst }} scores{% endif %}{% endblock %}
+{% block side %}
+<dl>
+    <div><dt>Players</dt><dd>{{ game.players.count }}</dd></div>
+    <div><dt>Entry</dt><dd>&pound;{{ game.entry_fee }}</dd></div>
+    <div><dt>Fixtures done</dt><dd>{{ finished_count }} of {{ total_fixtures }}</dd></div>
+</dl>
+{% endblock %}
 {% block content %}
-
-<div class="container mx-auto p-4">
-
-    <!-- Header -->
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <div>
-            <h4>{{ game.group.name }} &middot; {{ game.template.game_type|capfirst }}</h4>
-            <p class="text-muted mb-0 small">
-                {{ game.template.start_date|date:"M d" }} - {{ game.template.end_date|date:"M d, Y" }}
-                &middot; {{ game.players.count }} players
-                &middot; Pot: <strong>&pound;{{ game.players.count }} x &pound;{{ game.entry_fee }}</strong>
-            </p>
-        </div>
-        <div>
-            {% if is_complete %}
-            <span class="badge bg-success fs-6">Complete</span>
-            {% else %}
-            <span class="badge bg-primary fs-6">{{ finished_count }}/{{ total_fixtures }} fixtures done</span>
-            {% endif %}
-            <a href="{% url 'game_history' %}" class="btn btn-outline-secondary btn-sm ms-2">History</a>
-            <a href="{% url 'sp_scoring' %}" class="btn btn-outline-info btn-sm ms-1">Scoring</a>
-        </div>
-    </div>
-
-    <!-- Leaderboard -->
-    {% for entry in entries %}
-    <div class="accordion mb-2 border shadow-sm rounded">
-
-        <!-- Player header -->
-        <div class="accordion-header px-3 py-2 d-flex align-items-center"
-             style="cursor:pointer; background:#f8f9fa;"
-             data-bs-toggle="collapse"
-             data-bs-target="#player-{{ forloop.counter }}">
-
-            <div style="width:28px;" class="text-muted small fw-bold">{{ forloop.counter }}</div>
-
-            <div style="min-width:130px;" class="fw-bold">
-                {{ entry.player.username }}
+<div class="bc-stack">
+    <section>
+        <div class="bc-head"><h2>Leaderboard</h2><span>Tap a player to see their picks</span></div>
+        <div class="bc-rows d-block">
+        {% for entry in entries %}
+        <details class="sp-player d-block p-0 {% if entry.player == user %}bc-own{% endif %}">
+            <summary>
+                <span class="golf-place">{{ forloop.counter }}</span>
+                {% who entry.player game.group user %}
+                <span class="sp-score"><strong>{{ entry.total_score }}</strong> pts<br><span class="small text-muted fw-normal">tie-break {{ entry.alt_score }}</span></span>
+            </summary>
+            <div class="table-responsive">
+                <table class="table table-sm">
+                    <thead>
+                        <tr><th>League</th><th>Fixture</th><th class="text-center">Score</th><th class="text-center">Pick</th><th class="text-end">Points</th><th class="text-end">Tie-break</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for prediction in entry.predictions %}
+                        <tr>
+                            <td class="text-muted">{{ prediction.fixture.league_short_name }}</td>
+                            <td>{{ prediction.fixture.home_team }} <span class="text-muted">v</span> {{ prediction.fixture.away_team }}</td>
+                            <td class="text-center fw-bold text-nowrap">{% if prediction.fixture.home_score is not None %}{{ prediction.fixture.home_score }}-{{ prediction.fixture.away_score }}{% else %}-{% endif %}</td>
+                            <td class="text-center"><span class="sp-pred{% if prediction.score == 10 %} exact{% elif prediction.score == 5 %} result{% elif prediction.fixture.status_code == 100 %} miss{% endif %}">{{ prediction.predicted_home_score }}-{{ prediction.predicted_away_score }}</span></td>
+                            <td class="text-end fw-bold">{% if prediction.score or prediction.fixture.status_code == 100 %}{{ prediction.score }}{% else %}-{% endif %}</td>
+                            <td class="text-end text-muted">{{ prediction.alternate_score }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
             </div>
-
-            <div class="flex-grow-1 text-center">
-                <span class="badge bg-primary fs-6">{{ entry.total_score }} pts</span>
-            </div>
-
-            <div class="text-muted small" style="width:80px; text-align:right;">
-                Tie: {{ entry.alt_score }}
-            </div>
+        </details>
+        {% empty %}
+        <p class="text-muted">No entries yet.</p>
+        {% endfor %}
         </div>
-
-        <div id="player-{{ forloop.counter }}" class="accordion-collapse collapse">
-            <div class="accordion-body p-0">
-                <div class="table-responsive">
-                    <table class="table table-sm table-striped align-middle small-font mb-0">
-                        <thead class="table-dark">
-                            <tr>
-                                <th>League</th>
-                                <th>Home</th>
-                                <th class="text-center">Score</th>
-                                <th>Away</th>
-                                <th class="text-center">Pred</th>
-                                <th class="text-center">Pts</th>
-                                <th class="text-center">Tie</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for prediction in entry.predictions %}
-                            {% if prediction.score == 10 %}
-                            <tr class="table-success">
-                                {% elif prediction.score == 5 %}
-                            <tr class="table-warning">
-                                {% elif prediction.fixture.status_code == 100 %}
-                            <tr class="table-light">
-                                {% else %}
-                            <tr>
-                                {% endif %}
-                                <td>{{ prediction.fixture.league_short_name }}</td>
-                                <td>{{ prediction.fixture.home_team }}</td>
-                                <td class="text-center fw-bold">
-                                    {% if prediction.fixture.home_score is not None %}
-                                    {{ prediction.fixture.home_score }}-{{ prediction.fixture.away_score }}
-                                    {% else %}
-                                    <span class="text-muted">-</span>
-                                    {% endif %}
-                                </td>
-                                <td>{{ prediction.fixture.away_team }}</td>
-                                <td class="text-center">
-                                    {{ prediction.predicted_home_score }}-{{ prediction.predicted_away_score }}
-                                </td>
-                                <td class="text-center">
-                                    {% if prediction.score == 10 %}
-                                    <span class="badge bg-success">10</span>
-                                    {% elif prediction.score == 5 %}
-                                    <span class="badge bg-warning text-dark">5</span>
-                                    {% elif prediction.fixture.status_code == 100 %}
-                                    <span class="badge bg-secondary">0</span>
-                                    {% else %}
-                                    <span class="text-muted">-</span>
-                                    {% endif %}
-                                </td>
-                                <td class="text-center text-muted small">{{ prediction.alternate_score }}</td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-
-    </div>
-    {% empty %}
-    <p class="text-muted">No entries yet.</p>
-    {% endfor %}
+        <p class="bc-actions mt-3"><a href="{% url 'game_history' %}" class="btn btn-sm btn-outline-secondary">History</a><a href="{% url 'sp_scoring' %}" class="btn btn-sm btn-outline-secondary">Scoring rules</a></p>
+    </section>
 
     <!-- Fixture comparison -->
     {% if fixture_grid %}
-    <h5 class="mt-4 mb-2">All fixtures</h5>
+    <section>
+    <h2>All fixtures</h2>
     <div class="d-flex flex-wrap align-items-center gap-2 mb-2 small">
         <span class="text-muted">Key:</span>
         <span class="sp-key-real">Real score</span>
@@ -126,7 +62,7 @@
         <span class="sp-pred miss">0 pts</span>
     </div>
 
-    <div class="table-responsive border rounded shadow-sm" tabindex="0" role="region"
+    <div class="table-responsive" tabindex="0" role="region"
          aria-label="Real and predicted scores for every fixture">
         <table class="sp-grid">
             {% for league, rows in fixture_grid.items %}
@@ -164,8 +100,7 @@
             {% endfor %}
         </table>
     </div>
+    </section>
     {% endif %}
-
 </div>
-
 {% endblock %}

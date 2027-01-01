@@ -32,6 +32,7 @@ from season.services.monthly import MonthNotReady, current_month_picks, month_sc
 from season.services.scoring import (
     add_up_leagues, get_league_places, get_pick_scores, get_scores, get_team_scores,
 )
+from bet_club.ui import PLAYER_COLOURS, member_looks
 from groups.models import UserGroup
 
 CATEGORY_NAMES = {
@@ -51,9 +52,6 @@ LEAGUE_CODE_MAP = {
 
 PICK_TYPE_CODE = {"win": "W", "handicap": "H", "lose": "L"}
 
-# How many player colours there are in custom_style.css
-PLAYER_COLOURS = 10
-
 
 def _base_ctx(sel):
     return {
@@ -65,6 +63,7 @@ def _base_ctx(sel):
     }
 
 
+@login_required
 def season_overall(request):
     sel = get_group_and_game_selection(request.user, request)
     ctx = _base_ctx(sel)
@@ -178,6 +177,7 @@ def season_overall(request):
     return render(request, "season/season_overall.html", ctx)
 
 
+@login_required
 def season_team_rankings(request):
     """Every team to win and every team to lose, best first, with the prizes."""
     sel = get_group_and_game_selection(request.user, request)
@@ -201,6 +201,7 @@ def season_team_rankings(request):
     return render(request, "season/team_rankings.html", ctx)
 
 
+@login_required
 def season_by_league(request):
     sel = get_group_and_game_selection(request.user, request)
     ctx = _base_ctx(sel)
@@ -246,6 +247,7 @@ def season_by_league(request):
     return render(request, "season/byleagues.html", ctx)
 
 
+@login_required
 def season_my_teams(request):
     """The user's own teams in detail, then everybody's."""
     sel = get_group_and_game_selection(request.user, request)
@@ -271,6 +273,7 @@ def season_my_teams(request):
     return render(request, "season/myteams.html", ctx)
 
 
+@login_required
 def season_player(request, player_id):
     """One player's teams and money."""
     sel = get_group_and_game_selection(request.user, request)
@@ -319,6 +322,7 @@ def season_player(request, player_id):
     return render(request, "season/player.html", ctx)
 
 
+@login_required
 def season_form(request):
     """Every picked team's last few games, most points gained first."""
     sel = get_group_and_game_selection(request.user, request)
@@ -338,6 +342,7 @@ def season_form(request):
     return render(request, "season/form.html", ctx)
 
 
+@login_required
 def season_monthly(request):
     sel = get_group_and_game_selection(request.user, request)
     ctx = _base_ctx(sel)
@@ -388,6 +393,7 @@ def season_monthly(request):
     return render(request, "season/monthly.html", ctx)
 
 
+@login_required
 def prize_summary(request):
     sel = get_group_and_game_selection(request.user, request)
     ctx = _base_ctx(sel)
@@ -467,8 +473,13 @@ def _player_colours(game):
     """Player game id -> colour number, the same on every page."""
     if not game:
         return {}
-    ids = game.players.order_by("id").values_list("id", flat=True)
-    return {pg_id: i % PLAYER_COLOURS + 1 for i, pg_id in enumerate(ids)}
+    players = list(game.players.order_by("id").values_list("id", "user_id"))
+    looks = member_looks(game.group)
+    colours = {pg_id: looks[user_id][0] for pg_id, user_id in players if user_id in looks}
+    if len(set(colours.values())) == len(players):
+        return colours
+    # Someone left the group, or it is too big for a colour each
+    return {pg_id: i % PLAYER_COLOURS + 1 for i, (pg_id, _) in enumerate(players)}
 
 
 def _heat(place, count):

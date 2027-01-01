@@ -1,10 +1,12 @@
 {% extends "season/_season_base.html" %}
+{% block pre %}{{ selected_game.name|default:"Football season" }}{% endblock %}
+{% block h1 %}Form{% endblock %}
 
 {% block season %}
 {% if teams %}
 <div class="season-columns season-columns-form">
     <section>
-        <h3>Last {{ last_games }} games <small>Latest on the right</small></h3>
+        <div class="bc-head"><h2>Last {{ last_games }} games</h2><span>Latest on the right</span></div>
         <div class="season-filter mb-2" role="group" aria-label="Show teams of">
             <button type="button" class="active" data-player="" aria-pressed="true">Everyone</button>
             {% for row in table %}
@@ -12,7 +14,7 @@
             {% endfor %}
         </div>
         <div class="table-responsive">
-        <table class="season-table table table-sm table-bordered" id="form-teams">
+        <table class="season-table table" id="form-teams">
             <thead>
                 <tr>
                     <th class="text-start">Team</th>
@@ -27,7 +29,7 @@
                 {% for team in teams %}
                 <tr data-player="{{ team.player_game.id }}" {% if team.player_game.user_id == user.id %}class="season-me"{% endif %}>
                     <td class="text-start">{{ team.team.name }}</td>
-                    <td class="text-start">{% include "season/_player.html" with pg=team.player_game %}</td>
+                    <td class="text-start season-pick">{% include "season/_player.html" with pg=team.player_game %}</td>
                     <td>{{ team.league }}</td>
                     <td>{{ team.pick_type }}</td>
                     <td class="text-nowrap">{% include "season/_results.html" with matches=team.matches %}</td>
@@ -37,11 +39,11 @@
             </tbody>
         </table>
         </div>
-        <p class="season-note">Points are what the team added to its player's total. Teams to lose are ranked by the points they dropped, so losing every game ranks level with a team to win winning every game.</p>
+        <p class="bc-note">Points are what the team added to its player's total. Teams to lose are ranked by the points they dropped, so losing every game ranks level with a team to win winning every game.</p>
     </section>
     <div>
         <section>
-            <h3>By player</h3>
+            <h2>By player</h2>
             {% include "season/_form_summary.html" %}
         </section>
     </div>

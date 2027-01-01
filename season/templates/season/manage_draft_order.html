@@ -1,18 +1,13 @@
-{% extends "base.html" %}
+{% extends "page.html" %}
+{% block head_title %}Draft order - BetClub{% endblock %}
+{% block pre %}{{ game.name }}{% endblock %}
+{% block h1 %}Draft order{% endblock %}
 {% block content %}
-<div class="container mt-4" style="max-width:600px;">
-
-    <h3>Draft Order &mdash; {{ game.name }}</h3>
+<div class="bc-narrow">
     <p class="text-muted small">
         Drag players into position, or use the randomise button.
         Once you start the draft, entries close and the first player must pick.
     </p>
-
-    {% if messages %}
-    {% for msg in messages %}
-    <div class="alert alert-{{ msg.tags }}">{{ msg }}</div>
-    {% endfor %}
-    {% endif %}
 
     <!-- Current player list -->
     <div class="card mb-3">

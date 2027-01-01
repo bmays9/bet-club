@@ -1,18 +1,13 @@
-{% extends "base.html" %}
+{% extends "page.html" %}
+{% block head_title %}New season game - BetClub{% endblock %}
+{% block pre %}Football season{% endblock %}
+{% block h1 %}New season game{% endblock %}
 {% block content %}
-<div class="container mt-4" style="max-width:780px;">
-
-    <h3>Create Season Game</h3>
+<div class="bc-narrow">
     <p class="text-muted small">
         Prize amounts are fixed per player. No money is collected until the
         game is finalised at the end of the season.
     </p>
-
-    {% if messages %}
-    {% for msg in messages %}
-    <div class="alert alert-{{ msg.tags }}">{{ msg }}</div>
-    {% endfor %}
-    {% endif %}
     {% if error_detail %}
     <div class="alert alert-danger">
         <strong>Error detail:</strong>

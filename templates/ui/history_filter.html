@@ -1,0 +1,17 @@
+<form method="get" class="bc-actions">
+    <label for="group" class="visually-hidden">Group</label>
+    <select name="group" id="group" class="form-select" onchange="this.form.submit()">
+        {% for group in groups %}
+        <option value="{{ group.id }}" {% if group == selected_group %}selected{% endif %}>{{ group.name }}</option>
+        {% endfor %}
+    </select>
+    {% if available_seasons %}
+    <label for="season" class="visually-hidden">Season</label>
+    <select name="season" id="season" class="form-select" onchange="this.form.submit()">
+        <option value="all" {% if selected_season == "all" %}selected{% endif %}>All seasons</option>
+        {% for year in available_seasons %}
+        <option value="{{ year }}" {% if selected_season == year|stringformat:"s" %}selected{% endif %}>{{ year }}/{{ year|add:1 }}</option>
+        {% endfor %}
+    </select>
+    {% endif %}
+</form>

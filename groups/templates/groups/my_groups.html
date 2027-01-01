@@ -1,16 +1,18 @@
-{% extends "base.html" %}
-{% load static %}
+{% extends "page.html" %}
+{% block head_title %}My groups - BetClub{% endblock %}
+{% block h1 %}My groups{% endblock %}
+{% block side %}<p class="bc-actions"><a class="btn btn-outline-secondary" href="{% url 'join_group' %}">Join a group</a><a class="btn btn-primary" href="{% url 'create_group' %}">Create a group</a></p>{% endblock %}
 {% block content %}
-<!-- content starts here -->
-
-<h2>My Groups</h2>
-<ul>
-  {% for group in groups %}
-    <li><a href="{% url 'group_home' group.id %}">{{ group.name }}</a></li>
-  {% empty %}
-    <li>You are not in any groups.</li>
-  {% endfor %}
-</ul>
-
-<!-- content ends here -->
+{% if groups %}
+<div class="bc-rows bc-narrow">
+    {% for group in groups %}
+    <div>
+        <strong class="bc-grow">{{ group.name }}</strong>
+        <a class="btn btn-sm btn-outline-secondary" href="{% url 'group_home' group.id %}">Open</a>
+    </div>
+    {% endfor %}
+</div>
+{% else %}
+<p>You are not in any groups.</p>
+{% endif %}
 {% endblock content %}

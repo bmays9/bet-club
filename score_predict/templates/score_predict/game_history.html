@@ -1,175 +1,36 @@
-{% extends "base.html" %}
-{% load static %}
-{% load math_tags %}
+{% extends "page.html" %}
+{% load bank_money ui dict_extras %}
+{% block head_title %}Score Predict history - BetClub{% endblock %}
+{% block pre %}{{ games|length }} game{{ games|length|pluralize }}{% endblock %}
+{% block h1 %}Score Predict history{% endblock %}
+{% block side %}{% include "ui/history_filter.html" %}{% endblock %}
 {% block content %}
-
-<div class="container mx-auto p-4">
-
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <h2>Score Predict History</h2>
-        <a href="{% url 'scores' %}" class="btn btn-outline-secondary btn-sm">Current Game</a>
-    </div>
-
-    <!-- Filters -->
-    <form method="get" class="mb-3 d-flex align-items-center gap-3 flex-wrap">
-
-        <!-- Group -->
-        <div>
-            <label for="group" class="form-label mb-0 me-1 small text-muted">Group:</label>
-            <select name="group" id="group"
-                    class="form-select form-select-sm w-auto d-inline-block"
-                    onchange="this.form.submit()">
-                {% for group in groups %}
-                {% if group == selected_group %}
-                <option value="{{ group.id }}" selected>{{ group.name }}</option>
-                {% else %}
-                <option value="{{ group.id }}">{{ group.name }}</option>
-                {% endif %}
-                {% endfor %}
-            </select>
-        </div>
-
-        <!-- Season -->
-        {% if available_seasons %}
-        <div>
-            <label for="season" class="form-label mb-0 me-1 small text-muted">Season:</label>
-            <select name="season" id="season"
-                    class="form-select form-select-sm w-auto d-inline-block"
-                    onchange="this.form.submit()">
-                {% if selected_season == "all" %}
-                <option value="all" selected>All seasons</option>
-                {% else %}
-                <option value="all">All seasons</option>
-                {% endif %}
-                {% for year in available_seasons %}
-                {% if selected_season == year|stringformat:"s" %}
-                <option value="{{ year }}" selected>{{ year }}/{{ year|add:1 }}</option>
-                {% else %}
-                <option value="{{ year }}">{{ year }}/{{ year|add:1 }}</option>
-                {% endif %}
-                {% endfor %}
-            </select>
-        </div>
-        {% endif %}
-
-    </form>
-
-    <!-- Overall P&L -->
-    {% if overall_pnl is not None %}
-    {% if overall_pnl >= 0 %}
-    <div class="card mb-4 border-success">
-        {% else %}
-        <div class="card mb-4 border-danger">
-            {% endif %}
-            <div class="card-body text-center py-2">
-                <span class="text-muted small">Your overall Score Predict P&amp;L</span>
-                {% if overall_pnl >= 0 %}
-                <div class="fs-4 fw-bold text-success">
-                    {% else %}
-                    <div class="fs-4 fw-bold text-danger">
-                        {% endif %}
-                        {% if overall_pnl >= 0 %}+{% endif %}&pound;{{ overall_pnl|floatformat:2 }}
-                    </div>
-                    <span class="text-muted small">across {{ games|length }} game(s)</span>
-                </div>
-            </div>
-            {% endif %}
-
-            {% if games %}
-            {% for item in games %}
-            {% with game=item.game %}
-            <div class="card mb-3 shadow-sm">
-                <div class="card-header d-flex justify-content-between align-items-center">
-                    <div>
-                        <strong>{{ game.template.start_date|date:"M d, Y" }}</strong>
-                        <span class="text-muted ms-2 small">
-                            {{ game.template.game_type|capfirst }} &middot; {{ game.template.slug }}
-                        </span>
-                    </div>
-                    <a href="{% url 'game_detail' game.id %}" class="btn btn-sm btn-outline-primary">View Game</a>
-                </div>
-                <div class="card-body">
-                    <div class="row">
-
-                        <!-- Game stats -->
-                        <div class="col-md-4">
-                            <table class="table table-sm small-font mb-0">
-                                <tbody>
-                                    <tr>
-                                        <td class="text-muted">Players</td>
-                                        <td><strong>{{ item.player_count }}</strong></td>
-                                    </tr>
-                                    <tr>
-                                        <td class="text-muted">Entry fee</td>
-                                        <td>&pound;{{ game.entry_fee }}</td>
-                                    </tr>
-                                    <tr>
-                                        <td class="text-muted">Prize pot</td>
-                                        <td><strong>&pound;{{ item.prize_pot }}</strong></td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </div>
-
-                        <!-- Winners -->
-                        <div class="col-md-4">
-                            <div class="small-font">
-                                <div class="text-muted mb-1">Winner(s):</div>
-                                {% with winners=game.winners.all %}
-                                {% if winners %}
-                                {% for winner in winners %}
-                                <span class="badge bg-success me-1">
-                                    {{ winner.username }}
-                                    {% if item.user_entry %}
-                                    ({{ item.user_entry.total_score }} pts)
-                                    {% endif %}
-                                </span>
-                                {% endfor %}
-                                {% else %}
-                                <span class="text-muted">In progress</span>
-                                {% endif %}
-                                {% endwith %}
-                            </div>
-                        </div>
-
-                        <!-- Your result -->
-                        <div class="col-md-4 text-center">
-                            {% if item.user_entry %}
-                            <div class="text-muted small">Your finish</div>
-                            <div class="fs-3 fw-bold">
-                                {% if item.user_rank == 1 %}1st
-                                {% elif item.user_rank == 2 %}2nd
-                                {% elif item.user_rank == 3 %}3rd
-                                {% elif item.user_rank %}{{ item.user_rank }}th
-                                {% else %}-{% endif %}
-                            </div>
-                            <div class="text-muted small">{{ item.user_entry.total_score }} pts</div>
-                            {% if item.pnl is not None %}
-                            <div class="mt-1">
-                                {% if item.pnl >= 0 %}
-                                <span class="badge fs-6 bg-success">
-                                    {% else %}
-                                    <span class="badge fs-6 bg-danger">
-                                        {% endif %}
-                                        {% if item.pnl >= 0 %}+{% endif %}&pound;{{ item.pnl|floatformat:2 }}
-                                    </span>
-                                    <div class="text-muted small">P&amp;L this game</div>
-                            </div>
-                            {% endif %}
-                            {% else %}
-                            <span class="text-muted small">Did not enter</span>
-                            {% endif %}
-                        </div>
-
-                    </div>
-                </div>
-            </div>
-            {% endwith %}
-            {% endfor %}
-            {% else %}
-            <p class="text-muted">No games found for this group.</p>
-            {% endif %}
-
-        </div>
-
-        {% endblock %}
+{% if overall_pnl is not None %}
+<div class="bc-stats mb-4">
+    <div><strong class="{{ overall_pnl|money_class }}">{{ overall_pnl|signed_gbp }}</strong><span>your profit or loss at Score Predict</span></div>
+</div>
+{% endif %}
+{% if games %}
+<div class="table-responsive">
+<table class="table">
+    <thead><tr><th>Game</th><th class="text-end">Players</th><th class="text-end">Pot</th><th>Won by</th><th class="text-end">You</th><th class="text-end">Profit</th><th></th></tr></thead>
+    <tbody>
+        {% for item in games %}{% with game=item.game %}
+        <tr>
+            <td><strong>{{ game.template.start_date|date:"j M Y" }}</strong><div class="small text-muted">{{ game.template.game_type|capfirst }}, &pound;{{ game.entry_fee }} entry</div></td>
+            <td class="text-end">{{ item.player_count }}</td>
+            <td class="text-end">&pound;{{ item.prize_pot }}</td>
+            <td>{% for winner in game.winners.all %}{% who winner selected_group %} {% empty %}<span class="text-muted">In progress</span>{% endfor %}</td>
+            <td class="text-end text-nowrap">{% if item.user_entry %}{% if item.user_rank %}<strong>{{ item.user_rank|ordinal }}</strong>{% else %}-{% endif %}<div class="small text-muted">{{ item.user_entry.total_score }} pts</div>{% else %}<span class="text-muted">-</span>{% endif %}</td>
+            <td class="text-end fw-bold {% if item.pnl %}{{ item.pnl|money_class }}{% endif %}">{% if item.pnl is not None %}{{ item.pnl|signed_gbp }}{% else %}-{% endif %}</td>
+            <td class="text-end"><a href="{% url 'game_detail' game.id %}" class="btn btn-sm btn-outline-secondary">View</a></td>
+        </tr>
+        {% endwith %}{% endfor %}
+    </tbody>
+</table>
+</div>
+{% else %}
+<p class="text-muted">No games found for this group.</p>
+{% endif %}
+<p class="mt-4"><a href="{% url 'scores' %}" class="btn btn-outline-secondary">This week's game</a></p>
+{% endblock %}

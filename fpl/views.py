@@ -15,8 +15,8 @@ from groups.models import UserGroup
 from .api import FplError, fetch_league, find_league_id
 from .models import FplLeague
 from .services import (
-    build_history, build_table, build_transfers, colours, current_leagues, refresh,
-    save_league, settle, suggest_users,
+    build_history, build_table, build_transfers, colours, current_leagues, headline,
+    refresh, save_league, settle, suggest_users,
 )
 
 DEFAULT_STAKES = {FplLeague.Kind.MAIN: Decimal("20"), FplLeague.Kind.DRAFT: Decimal("10")}
@@ -52,10 +52,12 @@ def fantasy(request):
     })
     if league:
         teams = list(league.teams.select_related("user").prefetch_related("scores", "transfers"))
-        team_colours = colours(leagues.values())
+        team_colours = colours(list(leagues.values()))
         transfers = build_transfers(teams, team_colours)
+        table = build_table(league, teams, team_colours, request.user)
         context.update({
-            "table": build_table(league, teams, team_colours, request.user),
+            "table": table,
+            "headline": headline(table),
             "history": build_history(league, teams, team_colours, request.user),
             "transfers": transfers[:SHOWN_TRANSFERS],
             "older_transfers": transfers[SHOWN_TRANSFERS:],

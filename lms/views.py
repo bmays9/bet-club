@@ -90,6 +90,7 @@ def lms_pick(request, game_id, round_id):
         "entry": entry,
         "fixtures": fixtures,
         "used_teams": used_teams,
+        "now": timezone.now(),
     })
 
 
@@ -232,6 +233,7 @@ def lms_game_detail(request, game_id):
         "entry": entry,
         "user_pick": user_pick,
         "entries": entries,
+        "standing": sum(e.alive for e in entries),
         "rounds": rounds,
         "picks_by_entry_and_round": picks_by_entry_and_round,
         "other_games": other_games,
