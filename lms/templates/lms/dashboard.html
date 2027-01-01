@@ -38,7 +38,7 @@
                 <div class="bc-actions">
                     <a href="{% url 'lms_game_detail' item.entry.game.id %}" class="btn btn-sm btn-outline-secondary">View</a>
                     {% if item.next_round and item.status == 'No Pick' and item.entry.alive %}
-                    <a href="{% url 'lms_pick' item.entry.game.id item.next_round.id %}" class="btn btn-sm btn-primary">Make pick</a>
+                    {% if item.closed %}<button type="button" class="btn btn-sm btn-primary" disabled>Picks closed</button>{% else %}<a href="{% url 'lms_pick' item.entry.game.id item.next_round.id %}" class="btn btn-sm btn-primary">Make pick</a>{% endif %}
                     {% endif %}
                 </div>
             </div>

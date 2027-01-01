@@ -159,7 +159,7 @@ def _lms(user, groups, now):
                 yield Reminder(
                     INVITE, f"lms:{game.id}", "man", "Last Man Standing",
                     f"New {league} game. Join before it starts {_when(first)}.",
-                    "See game", page, group, due=first,
+                    "Join and pick", pick_page, group, due=first,
                     dismiss="Not this time", shown_on=pages,
                 )
         elif round_obj.id in picked:

@@ -1,7 +1,8 @@
 from django.shortcuts import render, get_object_or_404, redirect
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db.models import Count, Max
+from django.db import transaction
+from django.db.models import Count, Max, Min
 from django.utils import timezone
 from django.utils.timezone import now
 from datetime import timedelta, date as date_type
@@ -21,30 +22,45 @@ def get_season_year(dt):
     return d.year if d.month >= 8 else d.year - 1
 
 
-def round_is_closed(round_obj, game):
-    if game.deadline_mode == "extended":
-        return False
-    earliest = round_obj.fixtures.order_by("date").first()
-    if not earliest:
-        return False
-    return timezone.now() >= earliest.date
+def why_closed(game, round_obj, entry):
+    """
+    Why this player can't pick in this round any more, or "" if they can.
+    entry is None for someone who hasn't entered: they can join until the first
+    kick-off of round 1. Players can pick until the first kick-off, or with the
+    extended deadline until the last one.
+    """
+    if not game.active:
+        return "This game is over."
+    if entry is None and round_obj.round_number > 1:
+        return "Entries closed when round 1 started."
+    kick_offs = round_obj.fixtures.aggregate(first=Min("date"), last=Max("date"))
+    first = kick_offs["first"] or round_obj.start_date
+    last = kick_offs["last"] or round_obj.end_date
+    if entry is None:
+        return "Entries closed when round 1 started." if timezone.now() >= first else ""
+    extended = game.deadline_mode == LMSGame.DEADLINE_EXTENDED
+    if round_obj.completed or timezone.now() >= (last if extended else first):
+        return "The round is closed -- no more picks allowed."
+    return ""
 
 
 @login_required
 def lms_pick(request, game_id, round_id):
+    """Opening the page changes nothing: a player is entered by their first pick."""
     game = get_object_or_404(LMSGame, id=game_id)
     round_obj = get_object_or_404(LMSRound, id=round_id, game=game)
-    entry, created = LMSEntry.objects.get_or_create(game=game, user=request.user)
+    entry = LMSEntry.objects.filter(game=game, user=request.user).first()
 
-    if game.deadline_mode == "first_game" and round_is_closed(round_obj, game):
-        messages.error(request, "The round is closed -- no more picks allowed.")
+    closed = why_closed(game, round_obj, entry)
+    if closed:
+        messages.error(request, closed)
         return redirect("lms_game_detail", game_id=game.id)
 
-    if not entry.alive:
+    if entry and not entry.alive:
         messages.error(request, "You have been eliminated from this game.")
         return redirect("lms_game_detail", game_id=game.id)
 
-    if LMSPick.objects.filter(entry=entry, round=round_obj).exists():
+    if entry and entry.picks.filter(round=round_obj).exists():
         messages.warning(request, "You have already made a pick for this round.")
         return redirect("lms_game_detail", game_id=game.id)
 
@@ -52,7 +68,7 @@ def lms_pick(request, game_id, round_id):
         team_name = request.POST.get("team_name", "").strip()
         if not team_name:
             messages.error(request, "Please select a team.")
-        elif entry.picks.filter(team_name=team_name).exists():
+        elif entry and entry.picks.filter(team_name=team_name).exists():
             messages.error(request, f"You already picked {team_name} in a previous round.")
         else:
             fixture = (
@@ -64,10 +80,13 @@ def lms_pick(request, game_id, round_id):
             elif fixture.date <= timezone.now():
                 messages.error(request, f"Cannot pick {team_name} -- that fixture has already started.")
             else:
-                LMSPick.objects.create(
-                    entry=entry, round=round_obj,
-                    fixture=fixture, team_name=team_name
-                )
+                with transaction.atomic():
+                    if entry is None:
+                        entry, _ = LMSEntry.objects.get_or_create(game=game, user=request.user)
+                    LMSPick.objects.create(
+                        entry=entry, round=round_obj,
+                        fixture=fixture, team_name=team_name
+                    )
                 news.lms_picked(game, round_obj, request.user)
                 messages.success(request, f"You picked {team_name}!")
                 return redirect("lms_game_detail", game_id=game.id)
@@ -127,6 +146,7 @@ def lms_dashboard(request):
             "next_round": next_round,
             "existing_pick": existing_pick,
             "status": status,
+            "closed": bool(next_round) and bool(why_closed(entry.game, next_round, entry)),
         })
 
     user_groups = request.user.joined_groups.all()
@@ -224,6 +244,7 @@ def lms_game_detail(request, game_id):
         "round": round_obj,
         "entry": entry,
         "user_pick": user_pick,
+        "closed": why_closed(game, round_obj, entry) if round_obj else "",
         "entries": entries,
         "standing": sum(e.alive for e in entries),
         "rounds": rounds,

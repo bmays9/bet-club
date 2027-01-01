@@ -42,19 +42,20 @@
     <div class="alert alert-info">No round yet. Fixtures are added automatically before the next round of matches.</div>
     {% elif not entry %}
     <section class="bc-call">
-        <div><h2>You haven't entered this game</h2><p>{% if round.round_number == 1 %}You can join until round 1 starts, {{ round.start_date|date:"D j M, H:i" }}.{% else %}Entries closed when round 1 started.{% endif %}</p></div>
-        {% if round.round_number == 1 %}<a href="{% url 'lms_pick' game.id round.id %}" class="btn btn-primary">Join and pick</a>{% endif %}
+        <div><h2>You haven't entered this game</h2><p>{% if not closed %}You can join until round 1 starts, {{ round.start_date|date:"D j M, H:i" }}.{% else %}Entries closed when round 1 started.{% endif %}</p></div>
+        {% if closed %}<button type="button" class="btn btn-primary" disabled>Entries closed</button>{% else %}<a href="{% url 'lms_pick' game.id round.id %}" class="btn btn-primary">Join and pick</a>{% endif %}
     </section>
     {% elif entry.alive and not user_pick %}
     <section class="bc-call">
         <div>
             <h2>You haven't picked for round {{ round.round_number }}</h2>
             <p>
-                {% if game.deadline_mode == 'first_game' %}Pick before the first kick-off, {{ round.start_date|date:"D j M, H:i" }}.{% else %}Pick before your team kicks off. The first match is {{ round.start_date|date:"D j M, H:i" }}.{% endif %}
-                {% if round.round_number > 1 and round.auto_pick_team %}If you don't, you get {{ round.auto_pick_team }}.{% endif %}
+                {% if closed %}The deadline has passed.{% if game.no_pick_rule == 'elimination' %} With no pick, you will be out of the game.{% else %} You will be given a team automatically.{% endif %}
+                {% elif game.deadline_mode == 'first_game' %}Pick before the first kick-off, {{ round.start_date|date:"D j M, H:i" }}.{% else %}Pick before your team kicks off. The first match is {{ round.start_date|date:"D j M, H:i" }}.{% endif %}
+                {% if not closed and game.no_pick_rule != 'elimination' and round.round_number > 1 and round.auto_pick_team %}If you don't, you get {{ round.auto_pick_team }}.{% endif %}
             </p>
         </div>
-        <a href="{% url 'lms_pick' game.id round.id %}" class="btn btn-primary">Make pick</a>
+        {% if closed %}<button type="button" class="btn btn-primary" disabled>Picks closed</button>{% else %}<a href="{% url 'lms_pick' game.id round.id %}" class="btn btn-primary">Make pick</a>{% endif %}
     </section>
     {% elif entry.alive %}
     <div class="alert alert-success">Your pick for round {{ round.round_number }} is <strong>{{ user_pick.team_name }}</strong>. {% include "lms/_result.html" with result=user_pick.result %}</div>

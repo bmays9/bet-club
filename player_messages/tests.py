@@ -87,6 +87,39 @@ class MessageTests(TestCase):
         self.assertContains(
             self.client.get(home), "ann has entered Premier League Last Man Standing.")
 
+    def test_lms_entry_only_counts_with_a_pick(self):
+        game, round_obj, fixtures = self.lms()
+        pick = reverse("lms_pick", args=[game.id, round_obj.id])
+        self.assertEqual(self.client.get(pick).status_code, 200)
+        self.client.post(pick, {"team_name": ""})
+        self.client.post(pick, {"team_name": "Nobody"})
+        self.assertFalse(LMSEntry.objects.exists())
+        self.client.post(pick, {"team_name": "Home 1"})
+        self.assertEqual(LMSEntry.objects.get().picks.get().team_name, "Home 1")
+
+    def test_lms_picks_close_at_the_deadline(self):
+        # The first match has started, the other two have not
+        game, round_obj, fixtures = self.lms(hours=-1, players=[self.ann])
+        detail = reverse("lms_game_detail", args=[game.id])
+        pick = reverse("lms_pick", args=[game.id, round_obj.id])
+        for page in (detail, reverse("lms_dashboard")):
+            self.assertContains(self.client.get(page), "disabled>Picks closed</button>")
+            self.assertNotContains(self.client.get(page), pick)
+        self.client.post(pick, {"team_name": "Home 2"})
+        self.assertFalse(LMSPick.objects.exists())
+
+        # The other deadline lets a player pick a later match, but nobody new join
+        LMSGame.objects.update(deadline_mode="extended")
+        self.assertContains(self.client.get(detail), pick)
+        self.client.post(pick, {"team_name": "Home 0"})
+        self.assertFalse(LMSPick.objects.exists())
+        self.client.post(pick, {"team_name": "Home 2"})
+        self.assertEqual(LMSPick.objects.count(), 1)
+        self.client.force_login(self.bob)
+        self.assertContains(self.client.get(detail), "disabled>Entries closed</button>")
+        self.client.post(pick, {"team_name": "Home 2"})
+        self.assertEqual(LMSEntry.objects.count(), 1)
+
     def test_lms_reminder_follows_the_deadline(self):
         game, _, fixtures = self.lms(hours=-1, players=[self.ann], number=2)
         self.assertEqual(self.kinds(self.ann), [])
