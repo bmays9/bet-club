@@ -421,12 +421,19 @@
                 };
             });
         }
-        // Big races need a rating, or a run that good at the distance in this season or the last one
+        // Three ways into a big race: the rating, a run that good at the distance this season or last, or a
+        // win at the distance this season in a race one or two classes lower
         goodEnough(h, r) {
             const min = CLASS_MIN[r.cls] || 0;
             return (
                 h.or >= min ||
-                h.hist.some((x) => x.d === r.d && x.fig !== null && x.fig >= min && x.s >= this.season - 1)
+                h.hist.some(
+                    (x) =>
+                        x.d === r.d &&
+                        x.fig !== null &&
+                        ((x.fig >= min && x.s >= this.season - 1) ||
+                            (x.pos === 1 && x.s === this.season && x.c > r.cls && x.c <= r.cls + 2)),
+                )
             );
         }
         eligible(h, r) {
