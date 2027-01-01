@@ -129,9 +129,9 @@ main { flex: 1 0 auto; }
     padding-block: 36px 64px;
 }
 
-.bc-main h1 { font-size: 2.1rem; margin-bottom: 1rem; }
+.bc-main h1 { font-size: 1.75rem; margin-bottom: 1rem; }
 .bc-main h2, .bc-main h3, .bc-main h4, .bc-main h5 {
-    font-size: 1.3125rem;
+    font-size: 1.1875rem;
     line-height: 1.2;
     margin-bottom: 0.65rem;
 }
@@ -199,7 +199,7 @@ main { flex: 1 0 auto; }
 }
 
 .bc-call > :first-child { flex: 1 1 18rem; }
-.bc-call h2 { margin: 0; font-size: 1.4rem; }
+.bc-call h2 { margin: 0; font-size: 1.25rem; }
 .bc-call p { margin: 4px 0 0; }
 .bc-call:not(.bc-calm) .btn { --bs-btn-bg: #12151c; --bs-btn-color: #fff; --bs-btn-border-color: #12151c;
     --bs-btn-hover-bg: #2b3040; --bs-btn-hover-color: #fff; --bs-btn-hover-border-color: #2b3040;
@@ -231,7 +231,7 @@ main { flex: 1 0 auto; }
 .bc-stats > div { flex: 1 1 150px; min-width: 0; }
 .bc-stats strong {
     display: block;
-    font-size: 1.5rem;
+    font-size: 1.3125rem;
     font-weight: 800;
     font-stretch: 115%;
     line-height: 1.25;
@@ -349,7 +349,7 @@ main { flex: 1 0 auto; }
     gap: 18px 32px;
 }
 .bc-hero-main { flex: 1 1 30rem; min-width: 0; }
-.bc-hero h1 { margin: 0; font-size: 3rem; line-height: 1.06; overflow-wrap: anywhere; text-wrap: balance; }
+.bc-hero h1 { margin: 0; font-size: 2.25rem; line-height: 1.1; overflow-wrap: anywhere; text-wrap: balance; }
 .bc-pre { margin: 0 0 8px; color: var(--c-hero-mute); }
 .bc-pre:empty { display: none; }
 .bc-hero a:not(.btn) { color: #fff; text-decoration: underline; }
@@ -357,7 +357,7 @@ main { flex: 1 0 auto; }
 .bc-hero dt { font-size: 0.875rem; font-weight: 400; color: var(--c-hero-mute); }
 .bc-hero dd {
     margin: 2px 0 0;
-    font-size: 1.875rem;
+    font-size: 1.5rem;
     line-height: 1.15;
     font-weight: 800;
     font-stretch: 115%;
@@ -1035,10 +1035,10 @@ a.season-player:hover, a.ladder-chip:hover { color: inherit; }
 .bc-front { background: var(--c-hero); color: #fff; padding-block: 26px 60px; }
 .bc-front .bc-logo { font-size: 1.625rem; }
 .bc-front-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 60px; align-items: center; margin-top: 44px; }
-.bc-front h1 { margin: 0; font-size: 3.5rem; line-height: 1.05; }
+.bc-front h1 { margin: 0; font-size: 2.75rem; line-height: 1.05; }
 .bc-front-row > div:first-child > p { max-width: 30em; margin: 18px 0 0; font-size: 1.1875rem; line-height: 1.45; color: var(--c-hero-mute); }
 .bc-front .bc-form { max-width: none; padding: 36px; border-radius: 16px; background: var(--c-bg); color: var(--c-ink); }
-.bc-front .bc-form h2 { margin: 0 0 20px; font-size: 1.75rem; }
+.bc-front .bc-form h2 { margin: 0 0 20px; font-size: 1.5rem; }
 .bc-front .bc-form .btn { width: 100%; min-height: 52px; font-size: 1.0625rem; }
 .bc-front .bc-form .bc-after { margin: 20px 0 0; padding-top: 18px; border-top: 1px solid var(--c-line); text-align: center; }
 .bc-front .bc-form a { text-decoration: underline; }
@@ -1089,9 +1089,9 @@ a.season-player:hover, a.ladder-chip:hover { color: inherit; }
     .bc-logo { font-size: 1.25rem; }
     .bc-group { max-width: 9.5rem; }
     .bc-hero { padding-block: 24px; }
-    .bc-hero h1 { font-size: 2rem; }
+    .bc-hero h1 { font-size: 1.625rem; }
     .bc-hero dl { gap: 12px 28px; }
-    .bc-hero dd { font-size: 1.375rem; }
+    .bc-hero dd { font-size: 1.1875rem; }
     .bc-main { padding-block: 26px 40px; }
     .bc-stack { gap: 34px; }
     .bc-two { gap: 34px; }
@@ -1102,7 +1102,7 @@ a.season-player:hover, a.ladder-chip:hover { color: inherit; }
 
     .bc-stats { gap: 0; }
     .bc-stats > div { flex: 1 1 100%; display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--c-line); }
-    .bc-stats strong { font-size: 1.25rem; }
+    .bc-stats strong { font-size: 1.125rem; }
     .bc-stats > div > span { font-size: 0.875rem; text-align: right; }
 
     .bc-line > div { height: 142px; min-width: calc(var(--n) * 54px); }
@@ -1163,7 +1163,7 @@ a.season-player:hover, a.ladder-chip:hover { color: inherit; }
 
     .bc-front { padding-block: 16px 32px; }
     .bc-front .bc-logo { font-size: 1.375rem; }
-    .bc-front h1 { font-size: 2.1875rem; }
+    .bc-front h1 { font-size: 1.875rem; }
     .bc-front-row > div:first-child > p { margin-top: 12px; font-size: 1.0625rem; }
     .bc-front .bc-form { padding: 24px 20px; }
 }
