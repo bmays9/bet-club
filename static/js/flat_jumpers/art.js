@@ -359,7 +359,7 @@ window.FJArt = (() => {
         c.fillRect(x - h * 0.12, y - h * 1.5, h * 0.12, h * 1.5);
     }
     function hero(cv) {
-        if (!cv) return;
+        if (!cv?.clientWidth) return; // phones leave the picture out
         const [c, W, H] = fit(cv);
         scene(c, W, H, W * (W < 600 ? 7.4 : 8.36));
         const s = Math.min(1.9, H / 185);

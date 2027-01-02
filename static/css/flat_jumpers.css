@@ -954,3 +954,62 @@
     font-weight: 400;
     color: var(--mute);
 }
+/* On phones the game's own menu is one short line under its name and bank, and there is no picture */
+@media (max-width: 600px) {
+    #fj .bar {
+        gap: 0 10px;
+        padding-block: 8px 0;
+    }
+    #fj .bar b {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 20px;
+        line-height: 24px;
+    }
+    #fj .bar nav {
+        order: 1;
+        flex: 1 0 100%;
+        flex-wrap: nowrap;
+        justify-content: space-between;
+    }
+    #fj .bar nav button {
+        padding: 8px 4px;
+        font-size: 15px;
+        white-space: nowrap;
+    }
+    #fj .bar .purse,
+    #fj .bar .keep {
+        font-size: 15px;
+    }
+    #fj .bar .keep.bad {
+        order: 2;
+        flex: 1 0 100%;
+        margin-bottom: 8px;
+    }
+    #fj .bar .keep:empty {
+        display: none;
+    }
+    #fj .hero {
+        height: auto;
+        background: var(--soft);
+    }
+    #fj .hero canvas {
+        display: none;
+    }
+    #fj .hero .w {
+        padding-block: 10px;
+    }
+    #fj .hero h1 {
+        font-size: 28px;
+    }
+    #fj .hero p {
+        font-size: 15px;
+        margin-top: 0;
+    }
+    #fj .play {
+        padding-top: 16px;
+    }
+}
