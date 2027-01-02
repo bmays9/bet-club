@@ -340,6 +340,7 @@
     const guests = {};
     const guest = (name) => {
         const i = root.HRWorld.STABLES.findIndex((s) => s.name === name);
+        if (i < 0) return undefined;
         return (guests[name] ??= {
             name,
             silk: 6 + i,
