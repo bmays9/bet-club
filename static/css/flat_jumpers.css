@@ -1013,3 +1013,46 @@
         padding-top: 16px;
     }
 }
+/* the end of the season */
+#fj .fame {
+    color: #8a5a00;
+    font-weight: 700;
+    font-size: 14.5px;
+}
+#fj .prizes,
+#fj .classics {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+    gap: 12px 28px;
+    margin-top: 14px;
+}
+#fj .prizes > div {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+}
+#fj .classics > div {
+    border-top: 2px solid #f0b400;
+    padding: 10px 0 6px;
+}
+#fj .homewin {
+    background: #fff3cc;
+    box-shadow:
+        -10px 0 #fff3cc,
+        10px 0 #fff3cc;
+}
+#fj .won {
+    color: var(--peak);
+}
+#fj .headed > div {
+    flex: 1 1 260px;
+    max-width: 760px;
+}
+@media (max-width: 900px) {
+    #fj .h .yr {
+        grid-column: 1/-1;
+        grid-row: 3;
+        display: flex;
+        gap: 10px;
+    }
+}

@@ -24,12 +24,18 @@ class OldSave(Exception):
 
 
 def race_data():
-    """The race and name lists. All but the prizes are shared with the original game."""
+    """The race and name lists. All but the prizes and the extra names are shared with the original game."""
     data = {}
     for key, file in RACE_FILES.items():
-        text = Path(finders.find(f"data/horse_game/{file}.txt")).read_text(encoding="utf-8-sig")
-        data[key] = [line.strip() for line in text.splitlines() if line.strip()]
+        data[key] = _lines(file)
+    # extra names go after the original ones, because saved games remember how much of the list they have
+    data["names"] += _lines("flat_jumpers/horsenames")
     return data
+
+
+def _lines(file):
+    text = Path(finders.find(f"data/horse_game/{file}.txt")).read_text(encoding="utf-8-sig")
+    return [line.strip() for line in text.splitlines() if line.strip()]
 
 
 def _whole(value):
