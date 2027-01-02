@@ -65,7 +65,10 @@
         CLASS_MIN = { 1: 84, 2: 82 },
         KEEP_RUNS = 14,
         JUMPS = 4; // races from this distance up (2m) are over fences
-    const STAKE = { 4: 250, 3: 500, 2: 1000, 1: 2500 };
+    const STAKE = { 4: 250, 3: 500, 2: 1000, 1: 2500, 0: 5000 }; // class 0 is an international race
+    const ABROAD = 1000000, // prizes in each international race
+        RIVALS = 7, // foreign horses in each one
+        LEVEL = 112; // what they are usually worth on the day, in rating points
     function rng(seed) {
         let s = seed | 0;
         const u = () => {
@@ -333,6 +336,25 @@
     const bettorOf = (p) => ['favourites', 'own', 'value', 'favourites', 'outsiders', 'own'][p.silk % 6];
     const HUNCH = 14; // how far out a stable can be about its own horses, in rating points
     const styleOf = (p) => STYLES[p.silk % 6];
+    // Foreign stables own horses at the international meeting. They have no bank and are not in the standings
+    const guests = {};
+    const guest = (name) => {
+        const i = root.HRWorld.STABLES.findIndex((s) => s.name === name);
+        if (i < 0) return undefined;
+        return (guests[name] ??= {
+            name,
+            silk: 6 + i,
+            country: root.HRWorld.STABLES[i].country,
+            human: false,
+            balance: 0,
+            s: {},
+        });
+    };
+    const pack = (h) => ({ ...h, hist: h.hist.map((r) => RUN.map((k) => r[k])) }),
+        unpack = (h) => ({
+            ...h,
+            hist: h.hist.map((a) => Object.fromEntries(RUN.map((k, i) => [k, a[i]]))),
+        });
     class Game {
         constructor(seed, data, players) {
             this.R = rng(seed);
@@ -352,6 +374,9 @@
             this.nextId = 1;
             this.retired = [];
             this.early = []; // early bets on big races still to come
+            this.world = []; // foreign horses, kept while they still come back
+            this.honours = []; // each season's horse of the year and international winners
+            this.tour = null; // the international meeting, from the end of the last meeting until it is over
             this.winners = []; // every Class 1 and 2 winner: season, meeting, distance, horse id, name, stable
             this.horses = [];
             for (const p of this.players)
@@ -363,11 +388,16 @@
                 v: 1,
                 rng: this.R.get(),
                 season: this.season,
-                m: this.m,
+                m: Math.min(15, this.m), // the server knows 16 meetings. `over` says that all have been run
+                over: this.m > 15,
                 names: this.names,
+                listed: this.data.names.length,
                 players: this.players,
                 nextId: this.nextId,
-                horses: this.horses.map((h) => ({ ...h, hist: h.hist.map((r) => RUN.map((k) => r[k])) })),
+                horses: this.horses.map(pack),
+                world: this.world.map(pack),
+                honours: this.honours,
+                tour: this.tour,
                 retired: this.retired,
                 winners: this.winners,
                 early: this.early,
@@ -390,7 +420,14 @@
                 ...(h.jump === undefined && { jump: g.R.n(), jumped: 0, jmarks: 0, falls: 0 }),
                 hist: h.hist.map((a) => Object.fromEntries(RUN.map((k, i) => [k, a[i]]))),
             }));
+            // names added to the list since the game began join those still to be used
+            const more = data.names.slice(j.listed ?? 650);
+            if (more.length) g.names = g.R.shuffle([...g.names, ...more]);
+            if (j.over) g.m = 16;
             g.early = j.early || [];
+            g.world = (j.world || []).map(unpack);
+            g.honours = j.honours || [];
+            g.tour = j.tour || null;
             // older games kept no list, so it starts with the wins still in the horses' own records
             g.winners =
                 j.winners ||
@@ -405,6 +442,11 @@
         }
         // Past winners of a race, latest first. A meeting never has two races at one distance.
         pastWinners(m, r) {
+            if (!r.cls)
+                return this.honours
+                    .filter((x) => x.wins[r.d])
+                    .map((x) => ({ season: x.season, ...x.wins[r.d] }))
+                    .reverse();
             return this.winners
                 .filter((w) => w[0] < this.season && w[1] === m && w[2] === r.d)
                 .map(([season, , , id, name, owner]) => ({ season, id, name, owner }))
@@ -432,11 +474,26 @@
             this.purses = this.data.raceclass.map((c) => (c < 3 ? 0.85 + this.R() * 0.3 : 1));
             this.goings = Array.from({ length: 16 }, () => [0, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4][this.R.i(11)]);
         }
+        stable(name) {
+            return this.players.find((p) => p.name === name) || guest(name);
+        }
+        horse(id) {
+            return this.horses.find((h) => h.id === id) || this.world.find((h) => h.id === id);
+        }
         prize(k) {
             const now = this.data.prizemoney[k] * (this.purses?.[k] ?? 1);
             return this.data.raceclass[k] < 3 ? Math.round(now / 1000) * 1000 : now;
         }
         races(m = this.m) {
+            if (m > 15)
+                return root.HRWorld.host(this.season).races.map((name, i) => ({
+                    i,
+                    d: i,
+                    young: false,
+                    cls: 0,
+                    prize: ABROAD,
+                    name,
+                }));
             return [0, 1, 2, 3, 4, 5].map((i) => {
                 const k = m * 6 + i;
                 return {
@@ -615,8 +672,8 @@
         settle(r, field, odds, bets = []) {
             const g = this.goings[this.m],
                 res = runRace(this.R, field, r, g);
-            const by = (n) => this.players.find((p) => p.name === n);
-            for (const h of field) {
+            const by = (n) => this.stable(n);
+            for (const h of r.cls ? field : []) {
                 const p = by(h.owner),
                     f = Math.round(r.prize * FEE);
                 p.balance -= f;
@@ -635,7 +692,11 @@
                     h.wins++;
                     h.seasonWins++;
                     if (r.cls === 1) h.big++;
-                    if (r.cls < 3) this.winners.push([this.season, this.m, r.d, h.id, h.name, h.owner]);
+                    if (!r.cls) {
+                        h.abroad = (h.abroad || 0) + 1;
+                        this.tour.wins.push({ id: h.id, name: h.name, owner: h.owner, race: r.name, z });
+                    } else if (r.cls < 3)
+                        this.winners.push([this.season, this.m, r.d, h.id, h.name, h.owner]);
                 }
                 const fig = x.fell ? null : Math.round(x.v + condPen(h) * 0.3);
                 // the first run sets the rating, and it moves faster while little is known
@@ -710,8 +771,9 @@
                 .slice(0, field ? 20 : 6);
             const key = (x) => x.s + '-' + x.m + '-' + x.d,
                 all = new Map();
-            for (const h of this.horses)
+            for (const h of [...this.horses, ...this.world])
                 for (const x of h.hist) {
+                    if (x.m > 16) continue; // runs at home in another country
                     if (!all.has(key(x))) all.set(key(x), []);
                     all.get(key(x)).push({ h, ...x });
                 }
@@ -816,20 +878,192 @@
             this.m++;
             return this.m === 16;
         }
-        endSeason() {
+        // The Class 1 race at each distance: its meeting, and its winners with the latest first
+        classics() {
+            return DIST.map((_, d) => {
+                for (let m = 0; m < 16; m++) {
+                    const r = this.races(m).find((x) => x.cls === 1 && x.d === d);
+                    if (r)
+                        return {
+                            d,
+                            m,
+                            r,
+                            won: this.winners
+                                .filter((w) => w[1] === m && w[2] === d)
+                                .map(([season, , , id, name, owner]) => ({ season, id, name, owner }))
+                                .reverse(),
+                        };
+                }
+            });
+        }
+        /* ---------- the end of the season ---------- */
+        // The first horses home in this season's Class 1 race at a distance
+        placed(d) {
+            return this.horses
+                .flatMap((h) =>
+                    h.hist
+                        .filter((x) => x.s === this.season && x.c === 1 && x.d === d && x.fig !== null)
+                        .map((x) => ({ h, pos: x.pos, z: x.z, m: x.m })),
+                )
+                .sort((a, b) => a.pos - b.pos);
+        }
+        // Settle the season's accounts, which decides the title, and get ready for the trip abroad
+        closeSeason() {
+            const best = [...this.horses].sort((a, b) => b.seasonMoney - a.seasonMoney)[0];
             for (const p of this.players) {
                 p.past.push({ season: this.season, ...p.s, balance: p.balance });
+                p.s = this.blank(); // from here it counts what happens abroad
+            }
+            this.tour = {
+                best: {
+                    id: best.id,
+                    name: best.name,
+                    owner: best.owner,
+                    wins: best.seasonWins,
+                    money: best.seasonMoney,
+                },
+                picks: {}, // the race chosen for a horse that qualifies for more than one
+                wins: [],
+            };
+            const going = (this.goings[16] = [1, 2, 2, 3][this.R.i(4)]);
+            // after a winter break every horse is fit
+            const rested = (h) => {
+                h.fatigue = h.wear = 0;
+                h.rest = 3;
+                h.seasonRuns = Math.min(5, h.seasonRuns || 1);
+            };
+            this.horses.forEach(rested);
+            this.world.forEach((h) => {
+                for (let k = 0; k < 2; k++) this.runAbroad(h);
+            });
+            for (let d = 0; d < 8; d++)
+                for (let n = this.world.filter((h) => h.best === d).length; n < RIVALS; n++)
+                    this.world.push(this.newRival(d, going));
+            this.world.forEach(rested);
+        }
+        newRival(d, going) {
+            const R = this.R,
+                W = root.HRWorld,
+                home = W.host(this.season),
+                from = R() < 0.55 ? home : W.HOSTS[R.i(W.HOSTS.length)],
+                used = new Set([...this.world, ...this.horses, ...this.retired].map((h) => h.name));
+            let name;
+            do name = from.first[R.i(from.first.length)] + ' ' + from.second[R.i(from.second.length)];
+            while (used.has(name));
+            const age = 4 + R.i(5),
+                h = makeHorse(R, name, from.stables[R.i(from.stables.length)][0], age, this.nextId++);
+            h.best = h.lo = h.hi = d;
+            h.going = Math.max(0, Math.min(4, going + [-1, 0, 0, 1][R.i(4)]));
+            h.ability = R.n(LEVEL + 1.5, 3.5) - AGE[age];
+            h.jump = R.n(0.8, 0.5);
+            for (let k = 0; k < 6; k++) this.runAbroad(h);
+            h.or = Math.round(h.hist.reduce((a, x) => a + x.fig, 0) / 6);
+            return h;
+        }
+        // a run in a horse's own country, which only matters as form
+        runAbroad(h) {
+            const R = this.R,
+                d = h.best,
+                due = h.ability + AGE[h.age] - 2.5, // like any horse, rarely quite at its peak
+                fig = Math.round(R.n(due, 7)),
+                pos = fig > due + 1 ? 1 : fig > due - 5 ? 2 : fig > due - 9 ? 3 : 4 + R.i(3),
+                z = Math.round(150000 * (SPLIT[pos - 1] || 0));
+            h.hist.push({ s: this.season, m: 17, d, g: 2, pos, n: 9 + R.i(5), fig, z, c: 0, a: h.age });
+            if (h.hist.length > KEEP_RUNS) h.hist.shift();
+            h.figs[d] = Math.max(h.figs[d] ?? 0, fig);
+            h.runs++;
+            h.money += z;
+            if (pos === 1) h.wins++;
+            if (d >= JUMPS) {
+                h.jumped++;
+                h.jmarks += h.jump + R.n(0, 0.6);
+            }
+        }
+        // Who goes abroad: the first three in each Class 1 race. A horse in the first three twice runs once,
+        // where its stable chooses, and the next horse home takes the other place.
+        // `twice` lists those horses with the distances they can choose from.
+        travellers() {
+            const order = Array.from({ length: 8 }, (_, d) => this.placed(d).map((x) => x.h)),
+                picks = new Map(),
+                twice = new Map();
+            for (;;) {
+                const out = order.map((l, d) => l.filter((h) => (picks.get(h) ?? d) === d).slice(0, 3)),
+                    seen = new Map();
+                out.forEach((l, d) => l.forEach((h) => seen.set(h, [...(seen.get(h) || []), d])));
+                const more = [...seen].filter(([, l]) => l.length > 1);
+                if (!more.length) return { races: out, twice };
+                for (const [h, l] of more) {
+                    const chosen = this.tour.picks[h.id];
+                    twice.set(h, l);
+                    picks.set(
+                        h,
+                        l.includes(chosen)
+                            ? chosen
+                            : [...l].sort((a, b) => publicEst(h, b) - publicEst(h, a))[0],
+                    );
+                }
+            }
+        }
+        tourFields() {
+            return this.travellers().races.map((l, d) => [...l, ...this.world.filter((h) => h.best === d)]);
+        }
+        // The prizes went to each bank and horse as they were won. They are kept apart from the season's
+        // accounts, and the best foreign horses come back next year.
+        endTour() {
+            for (const p of this.players) {
+                const { wins, prize, back, staked } = p.s;
+                p.past.at(-1).abroad = { wins, prize, betting: back - staked };
                 p.s = this.blank();
             }
-            const out = [];
+            const wins = Array(8).fill(null);
+            for (const w of this.tour.wins)
+                wins[this.races().findIndex((r) => r.name === w.race)] = {
+                    ...w,
+                    home: this.players.some((p) => p.name === w.owner),
+                };
+            this.honours.push({ season: this.season, best: this.tour.best, wins });
+            const last = (h) => h.hist.at(-1);
+            this.world = this.world.filter(
+                (h) =>
+                    h.age < 9 &&
+                    last(h).m === 16 &&
+                    last(h).fig !== null &&
+                    this.world.filter((x) => x.best === h.best && last(x).pos < last(h).pos).length < 3,
+            );
+            this.tour = null;
+        }
+        // Horses of 8 and 9 that a stable can choose to retire. Those of 10 always go.
+        canRetire(p) {
+            return this.horses.filter((h) => h.owner === p.name && (h.age === 8 || h.age === 9));
+        }
+        // A computer stable lets one go when it is unlikely to win much at any distance
+        aiRetires(p) {
+            const worth = (h) =>
+                    Math.max(...DIST.map((_, d) => publicEst(h, d))) + AGE[h.age + 1] - AGE[h.age],
+                h = this.canRetire(p).sort((a, b) => worth(a) - worth(b))[0];
+            return h && worth(h) < 84 ? h.id : null;
+        }
+        // `chosen` is the ids of the horses that the players retire, one each at most
+        endSeason(chosen = []) {
+            if (this.players[0].past.at(-1)?.season !== this.season) {
+                this.closeSeason();
+                this.endTour();
+            }
+            const out = [],
+                going = new Set([
+                    ...chosen,
+                    ...this.players.map((p) => (p.human ? null : this.aiRetires(p))),
+                ]);
             this.fresh = [];
             // Horses retire after their season at 10. Every stable gets at least three new ones, so if
             // fewer than that are due, its oldest and lowest rated go too.
             const leaving = new Set(
                 this.players.flatMap((p) => {
                     const own = this.horses.filter((h) => h.owner === p.name),
-                        due = own.filter((h) => h.age >= 10).length;
-                    return own.sort((a, b) => b.age - a.age || a.or - b.or).slice(0, Math.max(3, due));
+                        due = (h) => h.age >= 10 || going.has(h.id);
+                    return own
+                        .sort((a, b) => due(b) - due(a) || b.age - a.age || a.or - b.or)
+                        .slice(0, Math.max(3, own.filter(due).length));
                 }),
             );
             this.horses = this.horses.map((h) => {
@@ -846,6 +1080,7 @@
                 h.seasonRuns = h.seasonWins = h.seasonMoney = 0;
                 return h;
             });
+            this.world.forEach((h) => h.age++);
             this.retired.push(...out);
             this.season++;
             this.m = 0;

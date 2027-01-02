@@ -51,6 +51,7 @@ class HorseGameTests(TestCase):
             self.assertEqual(len(data[key]), races, key)
         self.assertEqual(len(data["meetings"]), services.MEETINGS)
         self.assertEqual(len(set(data["names"])), len(data["names"]))
+        self.assertEqual(len(data["names"]), 650 + 130)
 
     def test_big_races_leave_time_to_prepare(self):
         data = services.race_data()

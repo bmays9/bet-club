@@ -10,6 +10,7 @@
 {% csrf_token %}
 {{ saved|json_script:"saved" }}
 <script>window.FJ_URLS = {save: "{% url 'horse_save' game.pk %}", login: "{% url 'account_login' %}"};</script>
+<script src="{% static_version 'js/flat_jumpers/world.js' %}"></script>
 <script src="{% static_version 'js/flat_jumpers/engine.js' %}"></script>
 <script src="{% static_version 'js/flat_jumpers/art.js' %}"></script>
 <script src="{% static_version 'js/flat_jumpers/game.js' %}"></script>

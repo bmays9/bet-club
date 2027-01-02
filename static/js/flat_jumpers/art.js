@@ -10,9 +10,11 @@ window.FJArt = (() => {
         ['#f08a1d', '#1c1c1c', 'stripe'],
         ['#18a3b0', '#ffffff', 'spots'],
     ];
+    // the foreign stables' silks follow the six in the game
+    if (window.HRWorld) SILK.push(...HRWorld.STABLES.map((x) => x.silks));
     const setSilks = (list) => list.forEach((x, i) => x && (SILK[i] = x));
     const silk = (n, s = 36) => {
-        const [a, b, p] = SILK[n % 6],
+        const [a, b, p] = SILK[n % SILK.length],
             id = 'silk' + n;
         const P = {
             sash: `<path d="M6 12 34 34v8L6 20z" fill="${b}"/>`,
@@ -28,7 +30,7 @@ window.FJArt = (() => {
     const COAT = ['#6b3d22', '#8a4a22', '#3d2a20', '#9b9a96', '#4b2c1a', '#a45f2b'];
     function horse(c, x, y, s, ph, owner, ci, num, lift = 0, tilt = 0, down = 0) {
         // down goes from 0 to 1 as a horse that has fallen ends up on the ground, without its jockey
-        const [a, b] = SILK[owner % 6],
+        const [a, b] = SILK[owner % SILK.length],
             coat = COAT[ci % 6],
             dk = '#0003';
         c.save();
@@ -183,6 +185,77 @@ window.FJArt = (() => {
         c.scale(d, d);
         return [c, r.width, r.height];
     }
+    // What stands behind the course when the racing is abroad
+    let place = '';
+    const setPlace = (country) => (place = country || '');
+    function landmark(c, W, H, hz, off) {
+        const s = H * 0.3,
+            x = W * 0.42 - ((off * 0.02) % (W * 0.5)),
+            shape = (col, ...p) => {
+                c.fillStyle = col;
+                c.beginPath();
+                for (let i = 0; i < p.length; i += 2) c.lineTo(x + p[i] * s, hz - p[i + 1] * s);
+                c.fill();
+            };
+        if (place === 'Japan') {
+            shape('#8fa9cf', -1.5, 0, -0.28, 0.98, -0.12, 1.02, 0.1, 0.99, 0.26, 0.97, 1.5, 0);
+            shape(
+                '#ffffff',
+                -0.56,
+                0.74,
+                -0.28,
+                0.98,
+                -0.12,
+                1.02,
+                0.1,
+                0.99,
+                0.26,
+                0.97,
+                0.52,
+                0.76,
+                0.3,
+                0.68,
+                0.12,
+                0.8,
+                -0.06,
+                0.66,
+                -0.26,
+                0.8,
+            );
+        } else if (place === 'France') {
+            shape(
+                '#8b8fa6',
+                -0.34,
+                0,
+                -0.1,
+                0.55,
+                -0.03,
+                1.2,
+                0.03,
+                1.2,
+                0.1,
+                0.55,
+                0.34,
+                0,
+                0.2,
+                0,
+                0.1,
+                0.2,
+                -0.1,
+                0.2,
+                -0.2,
+                0,
+            );
+            shape('#73778f', -0.2, 0.3, 0.2, 0.3, 0.2, 0.34, -0.2, 0.34);
+            shape('#73778f', -0.13, 0.55, 0.13, 0.55, 0.13, 0.59, -0.13, 0.59);
+        } else if (place === 'Australia') {
+            shape('#c9683f', -1.6, 0, -1.4, 0.42, -1.1, 0.55, 0.9, 0.58, 1.3, 0.44, 1.5, 0);
+            shape('#b15632', -0.7, 0, -0.5, 0.5, -0.3, 0, 0.2, 0, 0.4, 0.5, 0.6, 0);
+        } else if (place === 'the United States') {
+            shape('#c77b4e', -1.5, 0, -1.25, 0.3, -1.18, 0.85, -0.62, 0.85, -0.55, 0.3, -0.3, 0);
+            shape('#b86c42', 0.1, 0, 0.35, 0.28, 0.4, 0.98, 0.66, 0.98, 0.7, 0.28, 0.95, 0);
+        }
+    }
     function scene(c, W, H, off, fin) {
         const hz = H * 0.44;
         let q = c.createLinearGradient(0, 0, 0, hz);
@@ -199,6 +272,7 @@ window.FJArt = (() => {
             c.ellipse(x + 34, y - 9, 38, 12, 0, 0, 7);
             c.fill();
         }
+        landmark(c, W, H, hz, off);
         const hill = (amp, base, col, k, f) => {
             c.fillStyle = col;
             c.beginPath();
@@ -326,7 +400,7 @@ window.FJArt = (() => {
     }
     // a jockey who has come off, curled up on the ground
     function fallen(c, x, y, s, turn, owner) {
-        const [a, b] = SILK[owner % 6];
+        const [a, b] = SILK[owner % SILK.length];
         c.save();
         c.translate(x, y);
         c.scale(s, s);
@@ -359,7 +433,7 @@ window.FJArt = (() => {
         c.fillRect(x - h * 0.12, y - h * 1.5, h * 0.12, h * 1.5);
     }
     function hero(cv) {
-        if (!cv) return;
+        if (!cv?.clientWidth) return; // phones leave the picture out
         const [c, W, H] = fit(cv);
         scene(c, W, H, W * (W < 600 ? 7.4 : 8.36));
         const s = Math.min(1.9, H / 185);
@@ -375,5 +449,5 @@ window.FJArt = (() => {
         for (let x = 30; x < W; x += 120) c.fillRect(x, H - 14, 6, 14);
     }
 
-    return { setSilks, silk, horse, fit, scene, fence, fallen, across, wing, hero };
+    return { setSilks, silk, horse, fit, scene, fence, fallen, across, wing, hero, setPlace };
 })();

@@ -954,3 +954,128 @@
     font-weight: 400;
     color: var(--mute);
 }
+/* On phones the game's own menu is one short line under its name and bank, and there is no picture */
+@media (max-width: 600px) {
+    #fj .bar {
+        gap: 0 10px;
+        padding-block: 8px 0;
+    }
+    #fj .bar b {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 20px;
+        line-height: 24px;
+    }
+    #fj .bar nav {
+        order: 1;
+        flex: 1 0 100%;
+        flex-wrap: nowrap;
+        justify-content: space-between;
+    }
+    #fj .bar nav button {
+        padding: 8px 4px;
+        font-size: 15px;
+        white-space: nowrap;
+    }
+    #fj .bar .purse,
+    #fj .bar .keep {
+        font-size: 15px;
+    }
+    #fj .bar .keep.bad {
+        order: 2;
+        flex: 1 0 100%;
+        margin-bottom: 8px;
+    }
+    #fj .bar .keep:empty {
+        display: none;
+    }
+    #fj .hero {
+        height: auto;
+        background: var(--soft);
+    }
+    #fj .hero canvas {
+        display: none;
+    }
+    #fj .hero .w {
+        padding-block: 10px;
+    }
+    #fj .hero h1 {
+        font-size: 28px;
+    }
+    #fj .hero p {
+        font-size: 15px;
+        margin-top: 0;
+    }
+    #fj .play {
+        padding-top: 16px;
+    }
+}
+/* the end of the season */
+#fj .fame {
+    color: #8a5a00;
+    font-weight: 700;
+    font-size: 14.5px;
+}
+#fj .prizes,
+#fj .classics {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+    gap: 12px 28px;
+    margin-top: 14px;
+}
+#fj .prizes > div {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+}
+#fj .classics > div {
+    border-top: 2px solid #f0b400;
+    padding: 10px 0 6px;
+}
+#fj .homewin {
+    background: #fff3cc;
+    box-shadow:
+        -10px 0 #fff3cc,
+        10px 0 #fff3cc;
+}
+#fj .won {
+    color: var(--peak);
+}
+#fj .headed > div {
+    flex: 1 1 260px;
+    max-width: 760px;
+}
+@media (max-width: 900px) {
+    #fj .h .yr {
+        grid-column: 1/-1;
+        grid-row: 3;
+        display: flex;
+        gap: 10px;
+    }
+}
+/* sorting a stable */
+#fj .sorts {
+    align-items: center;
+}
+#fj .sorts button {
+    padding: 5px 12px;
+}
+#fj .rated {
+    display: none;
+}
+@media (max-width: 860px) {
+    #fj .rated {
+        display: inline;
+    }
+}
+@media (max-width: 600px) {
+    #fj .sorts > span {
+        display: none;
+    }
+    #fj .sorts button {
+        padding: 5px 9px;
+    }
+}
