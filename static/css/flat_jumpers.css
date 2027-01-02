@@ -1056,3 +1056,26 @@
         gap: 10px;
     }
 }
+/* sorting a stable */
+#fj .sorts {
+    align-items: center;
+}
+#fj .sorts button {
+    padding: 5px 12px;
+}
+#fj .rated {
+    display: none;
+}
+@media (max-width: 860px) {
+    #fj .rated {
+        display: inline;
+    }
+}
+@media (max-width: 600px) {
+    #fj .sorts > span {
+        display: none;
+    }
+    #fj .sorts button {
+        padding: 5px 9px;
+    }
+}

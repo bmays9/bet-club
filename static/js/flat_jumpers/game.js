@@ -613,6 +613,13 @@
                 .join('') || '<p style="padding:12px 0">You have no horses of 8 or 9.</p>'
         }</div>${old.length ? `<p class="mute" style="margin-top:14px">Retiring anyway at 10: ${old.map((h) => esc(h.name)).join(', ')}.</p>` : ''}</div>`;
     }
+    // ways to order a stable, each starting from the end people look for first
+    const SORTS = {
+        rating: ['Rating', (a, b) => b.or - a.or],
+        money: ['Winnings', (a, b) => b.money - a.money],
+        age: ['Age', (a, b) => a.age - b.age],
+        name: ['Name', (a, b) => a.name.localeCompare(b.name)],
+    };
     const V = {
         awards,
         trip: tripPage,
@@ -700,13 +707,21 @@
             const all = [...people(), ...g.players.filter((p) => !p.human)],
                 p = by(ui.own) || me(),
                 yours = p.human && people().length < 2,
-                [style, about] = HR.profile(p);
-            return `<div class="w play"><h1>${yours ? 'Your stable' : esc(p.name)}</h1>${all.length < 2 ? '' : `<div class="who">${all.map((x) => `<button data-own="${esc(x.name)}" aria-pressed="${x === p}">${silk(x.name, 28)}${esc(x.name)}</button>`).join('')}</div>`}${p.human ? '' : `<p><b>${style} stable.</b> ${about}</p><p><b>Betting.</b> ${HR.betting(p)}</p>`}<div class="stat"><span><b>${acc(p).wins}</b>wins this season</span><span><b>${gbp(net(p))}</b>season profit</span><span><b>${g.horses.filter((h) => h.owner === p.name).reduce((a, h) => a + h.big, 0)}</b>Class 1 wins by these horses</span></div><p class="mute">Numbers are the best rating a horse has earned at each distance. Dark green marks where it does its best work.</p><div class="list">${g.horses
+                [style, about] = HR.profile(p),
+                [key, back] = ui.sort || ['rating', false];
+            return `<div class="w play"><h1>${yours ? 'Your stable' : esc(p.name)}</h1>${all.length < 2 ? '' : `<div class="who">${all.map((x) => `<button data-own="${esc(x.name)}" aria-pressed="${x === p}">${silk(x.name, 28)}${esc(x.name)}</button>`).join('')}</div>`}${p.human ? '' : `<p><b>${style} stable.</b> ${about}</p><p><b>Betting.</b> ${HR.betting(p)}</p>`}<div class="stat"><span><b>${acc(p).wins}</b>wins this season</span><span><b>${gbp(net(p))}</b>season profit</span><span><b>${g.horses.filter((h) => h.owner === p.name).reduce((a, h) => a + h.big, 0)}</b>Class 1 wins by these horses</span></div><p class="mute">Numbers are the best rating a horse has earned at each distance. Dark green marks where it does its best work.</p><div class="who sorts" role="group" aria-label="Sort horses"><span>Sort by</span>${Object.entries(
+                SORTS,
+            )
+                .map(
+                    ([k, [t]]) =>
+                        `<button data-sort="${k}" aria-pressed="${k === key}">${t}${k === key ? `<span aria-hidden="true">${(k === 'age' || k === 'name') !== back ? '&#9650;' : '&#9660;'}</span>` : ''}</button>`,
+                )
+                .join('')}</div><div class="list">${g.horses
                 .filter((h) => h.owner === p.name)
-                .sort((a, b) => b.or - a.or)
+                .sort((a, b) => (back ? SORTS[key][1](b, a) : SORTS[key][1](a, b)) || b.or - a.or)
                 .map(
                     (h) =>
-                        `<div class="h">${silk(h.owner, 34)}<div><button class="nm" data-h="${h.id}">${esc(h.name)}</button><div class="mute">Age ${h.age}, form <span class="form">${form(h)}</span></div></div>${cond(h)}${trip(h)}<div class="or r"><b>${h.or}</b><div class="mute">rating</div></div><div class="act r"><b>${gbp(h.money)}</b><div class="mute">${h.wins} win${h.wins === 1 ? '' : 's'}</div></div></div>`,
+                        `<div class="h">${silk(h.owner, 34)}<div><button class="nm" data-h="${h.id}">${esc(h.name)}</button><div class="mute">Age ${h.age},<span class="rated"> rated ${h.or},</span> form <span class="form">${form(h)}</span></div></div>${cond(h)}${trip(h)}<div class="or r"><b>${h.or}</b><div class="mute">rating</div></div><div class="act r"><b>${gbp(h.money)}</b><div class="mute">${h.wins} win${h.wins === 1 ? '' : 's'}</div></div></div>`,
                 )
                 .join('')}</div></div>`;
         },
@@ -1175,6 +1190,12 @@
                 ui.tab = 'stable';
                 return show();
             }
+        } else if (d.sort) {
+            // the same button again turns the order round
+            ui.sort = [
+                d.sort,
+                ui.sort?.[0] === d.sort || (!ui.sort && d.sort === 'rating') ? !ui.sort?.[1] : false,
+            ];
         } else if (d.trip) {
             const [id, k] = d.trip.split('-').map(Number);
             g.tour.picks[id] = k;
