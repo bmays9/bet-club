@@ -547,7 +547,7 @@
             .slice(0, 5);
         const host = abroad();
         return `<div class="w play"><div class="win">${silk(champ.n, 110)}<div><p class="mute">Season ${g.season} champion</p><h1>${esc(champ.n)}</h1><p>${gbp(net(0, champ.s))} profit from ${champ.s.wins} wins${titles > 1 ? `. Champion ${times(titles)}` : ''}</p></div></div>
- <div class="line sp" style="margin-top:20px"><div><h2>The ${esc(host.meeting)} is next</h2><p>The first three in each Class 1 race go to ${esc(host.city)}, ${esc(host.country)}.</p></div><button class="go" data-go="trip">See who is going</button></div>
+ <div class="line sp" style="margin-top:20px"><div><h2>Next: the ${esc(host.meeting)}</h2><p>The first three in each Class 1 race go to ${esc(host.city)}, ${esc(host.country)}.</p></div><button class="go" data-go="trip">See who is going</button></div>
  <div class="prizes"><div>${silk(best.owner, 54)}<div><p class="mute">Horse of the year</p><h3>${name(best)}</h3><p>${best.wins} win${best.wins === 1 ? '' : 's'}, ${gbp(best.money)}</p></div></div><div>${silk(punter.n, 54)}<div><p class="mute">Top punter</p><h3>${esc(punter.n)}</h3><p>${gbp(won(punter.s))} from betting</p></div></div></div>
  <h2 style="margin-top:28px">Class 1 winners</h2><div class="classics">${g
      .classics()
