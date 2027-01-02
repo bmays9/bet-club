@@ -12,10 +12,10 @@ from django.utils.timezone import make_aware
 from bank.services import apply_batch
 from lms.models import LMSPick, LMSRound, LMSEntry, LMSGame
 from lms.services.pick_resolution import (
-    assign_missing_picks, handle_unresolved_postponed_picks
+    assign_missing_picks, handle_unresolved_postponed_picks, round_deadline_passed
 )
 from lms.utils import get_auto_pick_teams_for_round
-from player_messages.utils import create_message
+from player_messages import news
 from score_predict.models import Fixture
 from updater.models import LeagueUpdateTracker
 
@@ -55,12 +55,7 @@ class Command(BaseCommand):
                 self.stdout.write(f"  Skipping (starts {round_obj.start_date})")
                 continue
 
-            first_fixture = round_obj.fixtures.order_by("date").first()
-
-            if game.deadline_mode == "first_game":
-                deadline_passed = bool(first_fixture and now_ts >= first_fixture.date)
-            else:
-                deadline_passed = now_ts >= round_obj.end_date
+            deadline_passed = round_deadline_passed(round_obj)
 
             # 2. Assign missing picks after deadline -- ONLY if some alive
             #    entry genuinely has no pick in this round.
@@ -121,32 +116,23 @@ class Command(BaseCommand):
                             0 if round_obj.round_number == 1 else round_obj.round_number
                         )
                         entry.save(update_fields=["alive", "eliminated_round"])
-                        create_message(
-                            code="LM-UKO",
-                            context={"User": entry.user, "league": game.get_league_display()},
-                            group=game.group,
-                            receiver=entry.user,
-                            actor=entry.user,
-                            link=f"lms_game_detail:{game.id}",
-                        )
+                        news.lms_out(game, round_obj, entry.user, None)
                     continue
 
-                if picks.filter(result__in=["LOSE", "DRAW"]).exists():
+                lost = picks.filter(result__in=["LOSE", "DRAW"]).first()
+                if lost:
                     entry.alive = False
                     entry.eliminated_round = round_obj.round_number
                     entry.save(update_fields=["alive", "eliminated_round"])
-                    create_message(
-                        code="LM-UKO",
-                        context={"User": entry.user, "league": game.get_league_display()},
-                        group=game.group,
-                        receiver=entry.user,
-                        actor=entry.user,
-                        link=f"lms_game_detail:{game.id}",
-                    )
+                    news.lms_out(game, round_obj, entry.user, lost)
 
-            # 6. Complete round if no pending picks remain
+            # 6. Complete round if no pending picks remain, and nobody still in
+            #    can yet make one: they must not go through without a pick
             all_resolved = not round_obj.picks.filter(result="PENDING").exists()
-            if all_resolved:
+            still_to_pick = not deadline_passed and (
+                game.entries.filter(alive=True).exclude(picks__round=round_obj).exists()
+            )
+            if all_resolved and not still_to_pick:
                 round_obj.completed = True
                 round_obj.save(update_fields=["completed"])
                 self.stdout.write(f"  Round {round_obj.round_number} completed.")
@@ -205,18 +191,7 @@ class Command(BaseCommand):
 
                 self.stdout.write(f"  Winner: {winner_entry.user}")
 
-                create_message(
-                    code="LM-WIN",
-                    context={
-                        "User": winner_entry.user,
-                        "league": game.get_league_display(),
-                        "prize": prize_pool,
-                    },
-                    group=game.group,
-                    actor=winner_entry.user,
-                    receiver=winner_entry.user,
-                    link=f"lms_game_detail:{game.id}",
-                )
+                news.lms_won(game, winner_entry.user, prize_pool)
 
             elif alive_count == 0:
                 claimed = LMSGame.objects.filter(pk=game.pk, active=True).update(active=False)
@@ -225,12 +200,7 @@ class Command(BaseCommand):
                     continue
                 game.active = False
                 self.stdout.write(f"  No winner for {game}")
-                create_message(
-                    code="LM-OOO",
-                    context={"league": game.get_league_display(), "prize": prize_pool},
-                    group=game.group,
-                    link=f"lms_game_detail:{game.id}",
-                )
+                news.lms_nobody_won(game)
 
             # 8. Create next round if this one just completed
             if round_obj.completed and game.active:
@@ -238,12 +208,16 @@ class Command(BaseCommand):
                     Max("round_number")
                 )["round_number__max"]
 
+                created = None
                 if round_obj.round_number == latest_round_num:
                     created = self.create_next_round(game=game, previous_round=round_obj)
                     if created:
                         self.stdout.write(f"  Created Round {created.round_number}")
                     else:
                         self.stdout.write("  Next round not created (no fixtures or already exists)")
+                news.lms_round_over(
+                    game, round_obj, alive_count, game.entries.count(), created
+                )
 
         # Final pass: ensure active games have a next round ready
         self.stdout.write("\nChecking active games for missing next rounds...")

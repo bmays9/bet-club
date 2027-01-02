@@ -141,7 +141,7 @@ def advance_drafts():
     """
     import traceback
     from golf.models import GolfGame
-    from golf.services.draft import process_expired_slots, draft_is_complete
+    from golf.services.draft import finish_draft, process_expired_slots
 
     games = GolfGame.objects.filter(
         status=GolfGame.Status.DRAFTING,
@@ -150,9 +150,7 @@ def advance_drafts():
     for game in games:
         try:
             process_expired_slots(game)
-            if draft_is_complete(game):
-                game.status = GolfGame.Status.ACTIVE
-                game.save(update_fields=["status"])
+            finish_draft(game)
         except Exception:
             print(f"[golf] draft update failed for {game}:")
             traceback.print_exc()

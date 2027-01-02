@@ -23,6 +23,7 @@ from golf.services.pots import (
 )
 from golf.services.scoring import build_standings, get_secondary_pot
 from golf.utils import maybe_fetch_golf_events
+from player_messages import news
 
 
 def get_event_or_404(tourn_id):
@@ -178,6 +179,7 @@ def create_golf_game(request, event_id):
 
             # Auto-join the creator
             GolfGameEntry.objects.create(game=game, user=request.user)
+            news.golf_created(game, request.user)
 
             messages.success(request, f"Game created for {event.name}!")
             return redirect("golf_game_detail", game_id=game.id)
@@ -207,6 +209,7 @@ def join_golf_game(request, game_id):
         return redirect("golf_game_detail", game_id=game.id)
 
     GolfGameEntry.objects.create(game=game, user=request.user)
+    news.golf_joined(game, request.user)
     messages.success(request, f"You've joined the game for {game.event.name}!")
     return redirect("golf_game_detail", game_id=game.id)
 
@@ -320,11 +323,9 @@ def golf_game_detail(request, game_id):
 
     # Process any expired draft slots before rendering
     if game.status == GolfGame.Status.DRAFTING:
-        from golf.services.draft import process_expired_slots, draft_is_complete
+        from golf.services.draft import finish_draft, process_expired_slots
         process_expired_slots(game)
-        if draft_is_complete(game):
-            game.status = GolfGame.Status.ACTIVE
-            game.save(update_fields=["status"])
+        finish_draft(game)
 
     # Redirect to leaderboard once draft is done -- that's the main game page
     if game.status in (GolfGame.Status.ACTIVE, GolfGame.Status.FINISHED):

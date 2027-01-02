@@ -1,6 +1,7 @@
 # season/services/draft.py
 from django.db import transaction
 from django.utils import timezone
+from player_messages import news
 from season.models import (
     SeasonDraft, DraftOrder, DraftSlotSeason,
     PlayerPick, PlayerGame, GameLeague, PickType, Team,
@@ -169,6 +170,7 @@ def submit_draft_pick(draft, slot, team, player_game, pick_type, game_league):
         game = draft.game
         game.status = Game.Status.ACTIVE
         game.save(update_fields=["status"])
+        news.season_draft_finished(game)
 
     return pick, None
 

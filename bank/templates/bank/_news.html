@@ -1,0 +1,4 @@
+<div>
+    {% include "ui/icon.html" with name=item.icon size=22 %}
+    <div class="bc-grow">{% if item.link %}<a href="{{ item.link }}">{{ item.message }}</a>{% else %}{{ item.message }}{% endif %}<small>{{ item.created_at|date:"D j M, H:i" }}</small></div>
+</div>

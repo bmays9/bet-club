@@ -34,6 +34,7 @@ from season.services.scoring import (
 )
 from bet_club.ui import PLAYER_COLOURS, member_looks
 from groups.models import UserGroup
+from player_messages import news
 
 CATEGORY_NAMES = {
     PrizeCategory.OVERALL: "Overall",
@@ -764,6 +765,7 @@ def create_game(request):
                 monthly_per_player=prizes["monthly_per_player"],
                 overall_penalties=prizes["overall_penalties"],
             )
+            news.season_created(game, request.user)
             messages.success(request, f"Game '{game.name}' created! Share the draft date with players.")
             return redirect("season_overall")
         except Exception as e:
@@ -839,6 +841,7 @@ def join_game(request, game_id):
         messages.warning(request, "You have already joined this game.")
     else:
         PlayerGame.objects.create(game=game, user=request.user)
+        news.season_joined(game, request.user)
         messages.success(request, f"You have joined '{game.name}'.")
     return redirect("season_overall")
 
@@ -1020,6 +1023,7 @@ def manage_draft_order(request, game_id):
             game.save(update_fields=["status"])
             draft.started_at = now()
             draft.save(update_fields=["started_at"])
+            news.season_draft_started(game)
 
             messages.success(request, "Draft started! Players can now make their picks.")
             return redirect("season_overall")

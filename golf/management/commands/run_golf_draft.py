@@ -4,7 +4,7 @@ from datetime import timedelta
 from django.utils import timezone
 from golf.models import GolfGame
 from golf.utils import GIVE_UP_AFTER_DAYS
-from golf.services.draft import maybe_start_draft, process_expired_slots, draft_is_complete
+from golf.services.draft import finish_draft, maybe_start_draft, process_expired_slots
 from golf.services.scoring import process_active_games
 
 
@@ -37,9 +37,7 @@ class Command(BaseCommand):
             self.stdout.write(f"Processed expired slots for: {game}")
 
             # Advance to ACTIVE once all slots filled
-            if draft_is_complete(game):
-                game.status = GolfGame.Status.ACTIVE
-                game.save(update_fields=["status"])
+            if finish_draft(game):
                 self.stdout.write(
                     self.style.SUCCESS(f"Draft complete -- game now ACTIVE: {game}")
                 )

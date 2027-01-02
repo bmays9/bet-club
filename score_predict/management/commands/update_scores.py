@@ -1,9 +1,12 @@
-from bank.services import apply_batch
+from datetime import timedelta
 from decimal import Decimal
+
+from bank.services import apply_batch
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.db.models import Sum, Max
-from player_messages.utils import create_message
+from django.utils import timezone
+from player_messages import news
 from score_predict.models import Fixture, Prediction, GameEntry, GameInstance
 
 
@@ -103,20 +106,6 @@ def _settle_game(game, stdout=None):
     entry_fee = game.entry_fee
     prize_pool = Decimal(str(entry_fee)) * len(entrants)
 
-    try:
-        for w in winners:
-            create_message(
-                code="SP-WIN",
-                context={"User": w.player, "score": w.total_score, "prize": prize_pool},
-                receiver=w.player,
-                actor=w.player,
-                group=game.group,
-                link=f"game_detail:{game.id}",
-            )
-    except Exception as e:
-        import logging
-        logging.getLogger(__name__).warning(f"SP-WIN message failed: {e}")
-
     apply_batch(
         group=game.group,
         entrants=entrants,
@@ -125,9 +114,30 @@ def _settle_game(game, stdout=None):
         prize_pool=prize_pool,
         description=f"Score Predict - {game.group.name} (#{game.id})",
     )
+    news.scores_won(game, winner_users, highest_total, prize_pool)
 
     if stdout:
         stdout.write(f"Bank settled for {game}. Prize pool: {prize_pool}")
+
+
+def report_leaders(games):
+    """News when the lead changes in a game that is still being played."""
+    for game in games:
+        # Old games that were never settled are not news
+        if game.template.end_date < timezone.localdate() - timedelta(days=3):
+            continue
+        entries = list(
+            GameEntry.objects.filter(game=game).select_related("player").order_by("player__username")
+        )
+        best = max((e.total_score, e.alt_score) for e in entries)
+        if best[0] <= 0:
+            continue
+        matches = Fixture.objects.filter(gametemplate=game.template).exclude(
+            status_code__in=[60, 90])
+        news.scores_leader(
+            game, [e.player for e in entries if (e.total_score, e.alt_score) == best],
+            best[0], matches.filter(status_code=100).count(), matches.count(),
+        )
 
 
 def check_for_winners(stdout=None):
@@ -204,6 +214,9 @@ def update_scores(stdout=None):
 
     # Step 3: Check winners ONCE after all totals updated
     check_for_winners(stdout)
+
+    # Step 4: Settled games are no longer in active_games when it is read again
+    report_leaders(active_games.all().select_related("template", "group"))
 
 
 class Command(BaseCommand):

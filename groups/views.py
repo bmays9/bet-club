@@ -5,6 +5,7 @@ from django.contrib import messages
 from .models import UserGroup
 from .forms import CreateGroupForm, JoinGroupForm
 from bank.models import BankBalance
+from player_messages import news
 import string, random
 
 def generate_access_code(length):
@@ -57,6 +58,7 @@ def join_group(request):
                         defaults={'balance': 0}
                     )
 
+                    news.group_joined(group, request.user)
                     messages.success(request, f"You've successfully joined {group.name}!")
                     return redirect('group_home', group_id=group.id)
             except UserGroup.DoesNotExist:

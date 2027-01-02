@@ -1,4 +1,4 @@
-{% load static static_version ui %}<!DOCTYPE html>
+{% load static static_version ui reminders %}<!DOCTYPE html>
 <html lang="en" data-bs-theme="light">
   <head>
     <meta charset="UTF-8">
@@ -83,6 +83,7 @@
         {% endwith %}
       </div>
     </header>
+    {% reminder_banner %}
     {% endblock header %}
 
     {% block hero %}{% endblock %}

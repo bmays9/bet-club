@@ -18,6 +18,7 @@ from bank.services import apply_batch
 from golf.services.pots import (
     get_eligible_ids, lock_pot_for_settlement, update_pot_after_game,
 )
+from player_messages import news
 
 
 CUT_ROUND = 2  # cut determined after round 2
@@ -351,7 +352,30 @@ def settle_game(game):
     game.rollover_amount = in_play
     game.status = GolfGame.Status.FINISHED
     game.save(update_fields=["status", "rollover_amount"])
+
+    news.golf_settled(
+        game, winners, main_pot, names, secondary_winners, fines, in_play, pot_winners
+    )
     return True
+
+
+def report_round(game):
+    """News after each round: who leads, and after the cut, who was fined."""
+    last_round = max(
+        (s.round for s in GolferScore.objects.filter(event=game.event) if _has_played(s)),
+        default=None,
+    )
+    if last_round is None:
+        return
+    rows = build_standings(game)
+    leaders = [r for r in rows if r["rank"] == 1 and r["total_score"] is not None]
+    if leaders:
+        news.golf_round_over(
+            game, last_round, [r["entry"].user for r in leaders], leaders[0]["total_score"]
+        )
+    fines = [(r["entry"].user, r["missed_cuts"], r["fines"]) for r in rows if r["fines"] > 0]
+    if fines and last_round > CUT_ROUND:
+        news.golf_missed_cuts(game, fines)
 
 
 def process_active_games(games):
@@ -361,4 +385,6 @@ def process_active_games(games):
         update_pick_scores(game)
         if settle_game(game):
             settled.append(game)
+        else:
+            report_round(game)
     return settled

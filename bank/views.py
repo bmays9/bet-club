@@ -12,7 +12,8 @@ from .models import (
 )
 from golf.services.pots import get_open_pots, get_pot_game
 from .services import CASH_SETTLEMENT_PREFIX, apply_batch, summarise_batch
-from player_messages.utils import create_message
+from player_messages import news
+from player_messages.models import News
 
 
 # -------------------------------------------------------
@@ -105,7 +106,7 @@ def money_list(request):
     )
 
     balances = []
-    player_messages_list = []
+    latest_news = []
     bank_messages = []
     my_pnl = {}
     my_balance = None
@@ -131,14 +132,13 @@ def money_list(request):
         for pot in golf_pots:
             pot.current_game = get_pot_game(pot)
 
-        # Player messages for this group
-        from player_messages.models import PlayerMessage
-        player_messages_list = (
-            PlayerMessage.objects
-            .filter(group=selected_group)
-            .filter(Q(audience="Group") | Q(receiver=user))
-            .order_by("-created_at")[:20]
+        # News for the whole group, or for this player only
+        latest_news = list(
+            News.objects.filter(group=selected_group)
+            .filter(Q(receiver=None) | Q(receiver=user))[:30]
         )
+        for item in latest_news:
+            item.message = (item.actor_id == user.id and item.text_self) or item.text
 
         # Bank transaction messages
         bank_messages = (
@@ -173,7 +173,7 @@ def money_list(request):
     if selected_group:
         group_members = selected_group.members.exclude(id=user.id)
 
-    context = home_context(user, selected_group, balances) if selected_group else {}
+    context = home_context(request, selected_group, balances) if selected_group else {}
 
     return render(request, "bank/money_list.html", {
         **context,
@@ -182,7 +182,7 @@ def money_list(request):
         "balances": balances,
         "my_balance": my_balance,
         "golf_pots": golf_pots,
-        "player_messages": player_messages_list,
+        "latest_news": latest_news,
         "bank_messages": bank_messages,
         "my_pnl": my_pnl,
         "pending_incoming": pending_incoming,
@@ -226,33 +226,6 @@ def make_payment(request):
         receiver=receiver,
         amount=amount,
         note=note,
-    )
-
-    # Notify both players
-    create_message(
-        code="PAY-SENT",
-        context={
-            "User": request.user,
-            "receiver": receiver.username,
-            "amount": f"{amount:.2f}",
-            "note": note or "no note",
-        },
-        group=group,
-        receiver=request.user,
-        actor=request.user,
-        link="index",
-    )
-    create_message(
-        code="PAY-RECV",
-        context={
-            "User": request.user,
-            "amount": f"{amount:.2f}",
-            "note": note or "no note",
-        },
-        group=group,
-        receiver=receiver,
-        actor=request.user,
-        link="index",
     )
 
     messages.success(
@@ -305,19 +278,7 @@ def confirm_payment(request, payment_id):
                     description=description,
                 )
 
-            # Messages
-            create_message(
-                code="PAY-CONF",
-                context={
-                    "User": payment.receiver,
-                    "payer": payment.payer.username,
-                    "amount": f"{payment.amount:.2f}",
-                },
-                group=payment.group,
-                receiver=payment.payer,
-                actor=payment.receiver,
-                link="index",
-            )
+            news.payment_answered(payment)
             messages.success(
                 request,
                 f"Payment of GBP{payment.amount:.2f} from "
@@ -329,17 +290,7 @@ def confirm_payment(request, payment_id):
             payment.resolved_at = timezone.now()
             payment.save(update_fields=["status", "resolved_at"])
 
-            create_message(
-                code="PAY-REJ",
-                context={
-                    "User": payment.receiver,
-                    "amount": f"{payment.amount:.2f}",
-                },
-                group=payment.group,
-                receiver=payment.payer,
-                actor=payment.receiver,
-                link="index",
-            )
+            news.payment_answered(payment)
             messages.warning(
                 request,
                 f"Payment rejected. {payment.payer.username} has been notified."
@@ -364,5 +315,6 @@ def cancel_payment(request, payment_id):
         payment.status = RealMoneyPayment.STATUS_CANCELLED
         payment.resolved_at = timezone.now()
         payment.save(update_fields=["status", "resolved_at"])
+        news.payment_answered(payment)
         messages.info(request, "Payment cancelled.")
     return redirect(f"/?group={payment.group_id}")

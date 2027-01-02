@@ -10,6 +10,7 @@ from django.utils import timezone
 from bank.models import BankBalance, BankTransactionBatch
 from bank.views import get_game_pnl
 from groups.models import UserGroup
+from player_messages.reminders import get_reminders
 
 from . import api, services
 from .api import FplError
@@ -119,6 +120,39 @@ class FplTests(TestCase):
         self.assertEqual(league.teams.count(), 4)
         self.assertFalse(services.is_due(league, START + timedelta(days=30)))
         self.assertFalse(services.settle(league))
+
+    def news(self):
+        return list(self.group.news.order_by("id").values_list("text", flat=True))
+
+    def test_news_only_when_a_finished_gameweek_changes_the_leader(self):
+        # Where things stand when the news starts is not a change
+        services.report_gameweek(self.league)
+        services.report_gameweek(self.league)
+        self.assertEqual(
+            self.news(), ["nick scored the most in gameweek 3 of the Fantasy main game, 90 points."])
+        teams = league_data()["teams"][1:]
+        teams = [dict(t, rank=i, total=t["total"] + 50, scores={**t["scores"], 4: 50})
+                 for i, t in enumerate(teams, 1)]
+        for finished in (False, True, True):
+            services.report_gameweek(services.save_league(
+                self.group, "main", 5, league_data(event=4, event_finished=finished, teams=teams)))
+            if not finished:
+                self.assertEqual(len(self.news()), 1)
+        self.assertEqual(self.news()[1:], [
+            "barry, chris and nick scored the most in gameweek 4 of the Fantasy main game, 50 points.",
+            "barry now leads the Fantasy main game with 200 points.",
+        ])
+
+    def test_reminder_a_day_before_the_deadline(self):
+        now = timezone.now()
+        for hours, expected in ((30, []), (5, ["do"]), (-1, [])):
+            FplLeague.objects.update(next_deadline=now + timedelta(hours=hours))
+            self.assertEqual([r.kind for r in get_reminders(self.barry)], expected)
+        FplLeague.objects.update(next_deadline=now + timedelta(hours=5))
+        key = get_reminders(self.barry)[0].key
+        self.client.post(reverse("dismiss_reminder"), {"key": key})
+        self.assertEqual(get_reminders(self.barry), [])
+        self.assertEqual(len(get_reminders(self.chris)), 1)
 
     def test_when_to_fetch(self):
         def due(hours, **changes):

@@ -1,16 +1,8 @@
 """
 What the top of the home page says: where the player stands, everyone on a line
-in order of balance, and the games that are waiting for them. Only reads.
+in order of balance, and the games they are in. Only reads.
 """
-from django.db.models import Count, Min, Q
-from django.urls import reverse
-from django.utils import timezone
-from django.utils.formats import date_format
-
-from golf.models import DraftSlot, GolfGame
-from lms.models import LMSGame
-from score_predict.models import GameTemplate
-from season.models import DraftSlotSeason, Game
+from player_messages.reminders import ON, reminders_for
 
 
 def standing(balances, user):
@@ -100,114 +92,13 @@ def money_line(balances, user):
     }
 
 
-def _when(moment):
-    return date_format(timezone.localtime(moment), "D j M, H:i")
-
-
-def your_turn(user, group):
-    """
-    The group's games that are on now, the ones waiting for this player first.
-    Each: icon, title, detail, button, url, and waiting (True if it needs them).
-    """
-    now = timezone.now()
-    items = []
-
-    def add(icon, title, detail, button, url, waiting=True):
-        items.append({"icon": icon, "title": title, "detail": detail,
-                      "button": button, "url": url, "waiting": waiting})
-
-    # Score Predict: the same period as its own page shows
-    today = timezone.localdate()
-    period = (
-        GameTemplate.objects.filter(Q(start_date__gte=today) | Q(end_date__gte=today))
-        .order_by("start_date").first()
-    )
-    if period:
-        matches = period.fixture_set.exclude(status_code__in=[60, 90]).aggregate(
-            count=Count("id"), first=Min("date"))
-        game = period.instances.filter(group=group).first()
-        entered = game and game.players.filter(id=user.id).exists()
-        if entered:
-            add("ball", "Score Predict", "Your picks are in.", "See picks",
-                reverse("game_detail", args=[game.id]), waiting=False)
-        elif matches["first"] and matches["first"] > now:
-            add("ball", "Score Predict",
-                f"{matches['count']} fixtures, first kick-off {_when(matches['first'])}.",
-                "Enter scores", reverse("scores"))
-
-    # Last Man Standing
-    for game in LMSGame.objects.filter(group=group, active=True).prefetch_related(
-        "rounds", "entries"
-    ).order_by("created_at"):
-        entry = next((e for e in game.entries.all() if e.user_id == user.id), None)
-        rounds = sorted((r for r in game.rounds.all() if not r.completed),
-                        key=lambda r: r.round_number)
-        current = rounds[0] if rounds else None
-        if not current or (entry and not entry.alive):
-            continue
-        name = game.get_league_display()
-        # With the later deadline a round stays open until its last match starts
-        closed = now >= current.start_date and (
-            game.deadline_mode == LMSGame.DEADLINE_FIRST_GAME or now >= current.end_date
-        )
-        if entry is None:
-            if current.round_number == 1 and now < current.start_date:
-                add("man", "Last Man Standing",
-                    f"New {name} game, round 1 starts {_when(current.start_date)}.",
-                    "Join and pick", reverse("lms_pick", args=[game.id, current.id]))
-        elif entry.picks.filter(round=current).exists():
-            add("man", "Last Man Standing",
-                f"{name}, round {current.round_number}. Your pick is in.",
-                "See game", reverse("lms_game_detail", args=[game.id]), waiting=False)
-        elif not closed:
-            add("man", "Last Man Standing",
-                f"{name}, round {current.round_number}. You haven't picked. "
-                f"First kick-off {_when(current.start_date)}.",
-                "Make pick", reverse("lms_pick", args=[game.id, current.id]))
-
-    # Golf
-    for game in GolfGame.objects.filter(group=group).exclude(
-        status=GolfGame.Status.FINISHED
-    ).select_related("event").order_by("event__start_date"):
-        mine = game.game_entries.filter(user=user).exists()
-        detail = reverse("golf_game_detail", args=[game.id])
-        if game.status == GolfGame.Status.OPEN:
-            if not mine and now < game.event.start_date:
-                add("flag", "Golf", f"{game.event.name}. Entries close {_when(game.event.draft_opens)}.",
-                    "See game", detail)
-        elif game.status == GolfGame.Status.DRAFTING:
-            turn = mine and DraftSlot.objects.filter(
-                game=game, game_entry__user=user, completed=False,
-                opens_at__lte=now, closes_at__gt=now,
-            ).first()
-            if turn:
-                add("flag", "Golf", f"{game.event.name}. Your pick closes at "
-                    f"{timezone.localtime(turn.closes_at):%H:%M}.", "Pick a golfer", detail)
-            elif mine:
-                add("flag", "Golf", f"{game.event.name}. The draft is on.",
-                    "See draft", detail, waiting=False)
-        elif mine:
-            add("flag", "Golf", f"{game.event.name}. Play is under way.", "See scores",
-                reverse("golf_leaderboard", args=[game.id]), waiting=False)
-
-    # Season draft: whoever owns the first slot not yet used picks next
-    for game in Game.objects.filter(group=group, status=Game.Status.DRAFT, players__user=user):
-        slot = (
-            DraftSlotSeason.objects.filter(draft__game=game, completed=False)
-            .order_by("pick_number").select_related("player_game").first()
-        )
-        if slot and slot.player_game.user_id == user.id:
-            add("cup", "Season", f"{game.name}. It's your turn in the draft.",
-                "Pick a team", reverse("season_draft", args=[game.id]))
-
-    return sorted(items, key=lambda item: not item["waiting"])
-
-
-def home_context(user, group, balances):
-    """Extra context for the home page."""
+def home_context(request, group, balances):
+    """Extra context for the home page. What needs doing is in the banner."""
     balances = list(balances)
     return {
-        "standing": standing(balances, user),
-        "line": money_line(balances, user),
-        "turns": your_turn(user, group),
+        "standing": standing(balances, request.user),
+        "line": money_line(balances, request.user),
+        "games_on": [
+            r for r in reminders_for(request) if r.kind == ON and r.group.id == group.id
+        ],
     }

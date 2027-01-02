@@ -10,7 +10,7 @@
                 {% for r in rounds %}{% if r.id != hide_round %}
                 <td class="text-nowrap">
                     {% with round_picks=picks_by_entry_and_round|get_item:e.id %}{% with pick=round_picks|get_item:r.id %}
-                    {% if pick %}{% include "lms/_result.html" with result=pick.result %} {{ pick.team_name }}{% else %}<span class="text-muted">-</span>{% endif %}
+                    {% if pick %}{% include "lms/_result.html" with result=pick.result %} {{ pick.team_name }}{% elif deadline_passed and game.active and e.alive and r.id == round.id %}<span class="text-muted">Missed Deadline</span>{% else %}<span class="text-muted">-</span>{% endif %}
                     {% endwith %}{% endwith %}
                 </td>
                 {% endif %}{% endfor %}

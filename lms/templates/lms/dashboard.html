@@ -21,13 +21,15 @@
                     {% include "lms/_result.html" with result=item.existing_pick.result %}
                     {% elif item.status == 'Out' %}
                     <span class="text-muted">No pick</span>
+                    {% elif item.closed %}
+                    Missed Deadline
                     {% else %}
                     Not picked yet
                     {% endif %}
                     {% if item.next_round %}
                     <small>
                         First kick-off {{ item.next_round.start_date|date:"D j M, H:i" }}.
-                        {% if item.entry.game.deadline_mode == 'first_game' %}{% if item.next_round.auto_pick_team %}If you don't pick, you get {{ item.next_round.auto_pick_team }}.{% endif %}{% else %}Pick any time before your team kicks off.{% endif %}
+                        {% if item.entry.game.deadline_mode == 'first_game' %}{% if item.next_round.auto_pick_team and not item.closed and not item.existing_pick and item.entry.game.no_pick_rule != 'elimination' %}If you don't pick, you get {{ item.next_round.auto_pick_team }}.{% endif %}{% elif not item.closed %}Pick any time before your team kicks off.{% endif %}
                     </small>
                     {% endif %}
                 </div>
@@ -38,7 +40,7 @@
                 <div class="bc-actions">
                     <a href="{% url 'lms_game_detail' item.entry.game.id %}" class="btn btn-sm btn-outline-secondary">View</a>
                     {% if item.next_round and item.status == 'No Pick' and item.entry.alive %}
-                    <a href="{% url 'lms_pick' item.entry.game.id item.next_round.id %}" class="btn btn-sm btn-primary">Make pick</a>
+                    {% if item.closed %}<button type="button" class="btn btn-sm btn-primary" disabled>Picks closed</button>{% else %}<a href="{% url 'lms_pick' item.entry.game.id item.next_round.id %}" class="btn btn-sm btn-primary">Make pick</a>{% endif %}
                     {% endif %}
                 </div>
             </div>

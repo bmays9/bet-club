@@ -4,10 +4,26 @@ from django.db import transaction
 from django.db.models import Max
 import decimal
 
+from player_messages import news
 from season.models import (
-    PlayerPick, PlayerScoreSnapshot,
+    Game, PlayerPick, PlayerScoreSnapshot,
     StandingsRow, StandingsBatch, Handicap, PickType,
 )
+from season.services.money import game_batches
+from season.services.scoring import add_up_leagues, get_scores
+
+
+def report_leaders():
+    """News when the lead changes, by the same points as the season page."""
+    for game in Game.objects.filter(status=Game.Status.ACTIVE).select_related("group"):
+        totals = add_up_leagues(get_scores(game, game_batches(game)))
+        if not any(t["played"] for t in totals.values()):
+            continue
+        best = max(t["points"] for t in totals.values())
+        news.season_leader(game, [
+            pg.user for pg in game.players.select_related("user")
+            if pg.id in totals and totals[pg.id]["points"] == best
+        ], best)
 
 
 class Command(BaseCommand):
@@ -144,4 +160,5 @@ class Command(BaseCommand):
                 batch_id__in=batch_id_list,
             ).update(overall_rank=rank)
 
+        report_leaders()
         self.stdout.write(self.style.SUCCESS("Scoring complete."))
